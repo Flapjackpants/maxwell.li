@@ -62,19 +62,19 @@ export function DescendantCascadePanel({
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [request, setRequest] = useState<CascadeRequest | null>(null);
-  const [prevCascadeKey, setPrevCascadeKey] = useState<string | null | undefined>(
+  const [prevCascade, setPrevCascade] = useState<CascadeState | null | undefined>(
     undefined,
   );
 
-  const cascadeKey = cascade
-    ? `${cascade.sourceListingId}:${cascade.action}`
-    : null;
+  const cascadeKey = (value: CascadeState | null | undefined) =>
+    value ? `${value.sourceListingId}:${value.action}` : value;
 
-  // Reset the panel for a new cascade during render, and decide whether to
-  // show the suggestions the caller already computed or to fetch fresh ones.
-  if (prevCascadeKey !== cascadeKey) {
-    setPrevCascadeKey(cascadeKey);
-    setStatusMessage(null);
+  // Each new cascade object (even for the same listing/action) re-shows or
+  // refetches suggestions during render; status only resets when the
+  // listing/action changes.
+  if (prevCascade !== cascade) {
+    if (cascadeKey(prevCascade) !== cascadeKey(cascade)) setStatusMessage(null);
+    setPrevCascade(cascade);
     if (!cascade) {
       setSuggestions([]);
       setSelected(new Set());
