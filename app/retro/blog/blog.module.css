@@ -1,0 +1,60 @@
+/* Tailwind preflight strips heading/list/quote styles; restore them for post bodies only. */
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  color: #ff00ff;
+  font-weight: bold;
+  margin: 1em 0 0.5em;
+  line-height: 1.25;
+}
+
+.markdown h1 { font-size: 2em; }
+.markdown h2 { font-size: 1.6em; }
+.markdown h3 { font-size: 1.3em; }
+.markdown h4 { font-size: 1.1em; }
+.markdown h5,
+.markdown h6 { font-size: 1em; }
+
+.markdown ul,
+.markdown ol {
+  margin: 0 0 1em;
+  padding-left: 2em;
+}
+
+.markdown ul { list-style: disc; }
+.markdown ol { list-style: decimal; }
+
+.markdown blockquote {
+  margin: 0 0 1em;
+  padding-left: 1em;
+  border-left: 4px solid #0ff;
+  color: #ccf;
+}
+
+.markdown code {
+  font-family: monospace;
+  background: #000;
+  color: #0f0;
+  padding: 0 4px;
+}
+
+.markdown pre {
+  margin: 0 0 1em;
+  padding: 8px;
+  overflow-x: auto;
+  background: #000;
+}
+
+.markdown pre code { padding: 0; }
+
+.markdown hr {
+  border: none;
+  border-top: 3px dashed #ff0;
+  margin: 1em 0;
+}
+
+.markdown em { font-style: italic; }
+.markdown strong { font-weight: bold; }

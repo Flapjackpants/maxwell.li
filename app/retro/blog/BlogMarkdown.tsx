@@ -1,6 +1,7 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import { classifyMediaUrl } from "@/lib/blog";
 import { retroLinkStyle } from "@/lib/retro-theme";
+import styles from "./blog.module.css";
 
 const mediaFrameStyle = {
   border: "3px ridge #ff00ff",
@@ -79,7 +80,7 @@ const components: Components = {
 /** Markdown body renderer. No rehype-raw: raw HTML in posts is never rendered. */
 export function BlogMarkdown({ markdown }: { markdown: string }) {
   return (
-    <div style={{ lineHeight: 1.6, overflowWrap: "anywhere" }}>
+    <div className={styles.markdown} style={{ lineHeight: 1.6, overflowWrap: "anywhere" }}>
       <ReactMarkdown components={components}>{markdown}</ReactMarkdown>
     </div>
   );

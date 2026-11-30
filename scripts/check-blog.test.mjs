@@ -123,7 +123,7 @@ test("blog write API, markdown rendering and visibility filtering", async () => 
         body: {
           title: "Hello Squing",
           body:
-            "Hi **bold**\n\n![pic](https://example.com/a.png)\n\n" +
+            "### Section\n\nHi **bold**\n\n![pic](https://example.com/a.png)\n\n" +
             "![vid](https://example.com/v.mp4)\n\n" +
             "![yt](https://youtu.be/dQw4w9WgXcQ)\n\n<script>alert(1)</script>",
           locationLabel: "Ithaca, New York, US",
@@ -153,6 +153,7 @@ test("blog write API, markdown rendering and visibility filtering", async () => 
       assert.equal(anonymousPage.status, 200);
       assert.ok(anonymousPage.html.includes("Hello Squing"));
       assert.ok(anonymousPage.html.includes("<strong>bold</strong>"));
+      assert.ok(anonymousPage.html.includes("<h3>Section</h3>"));
       assert.ok(anonymousPage.html.includes("<img"));
       assert.ok(anonymousPage.html.includes("a.png"));
       assert.ok(anonymousPage.html.includes("<video"));
