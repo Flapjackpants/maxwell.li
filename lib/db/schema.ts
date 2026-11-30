@@ -118,3 +118,19 @@ export const retroVisitorCount = sqliteTable("retro_visitor_count", {
   id: integer("id").primaryKey(),
   count: integer("count").notNull().default(0),
 });
+
+/** Retro blog posts. Body is markdown; media is embedded by pasted URL. */
+export const blogPosts = sqliteTable("blog_posts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  visibility: text("visibility").notNull().default("public"),
+  locationLabel: text("location_label"),
+  timeZone: text("time_zone"),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});

@@ -13,9 +13,17 @@ import {
 } from "@/lib/home-content";
 import { PROJECTS } from "@/lib/projects";
 import {
+  formatBlogTimestamp,
+  getBlogViewer,
+  listBlogPosts,
+  type BlogPost,
+  type BlogViewer,
+} from "@/lib/blog";
+import {
   retroLinkStyle,
   retroPageStyle,
   retroTableBorder,
+  retroTagStyle,
 } from "@/lib/retro-theme";
 import { Y2K_GIFS } from "@/lib/retro-gifs";
 import { RetroBackgroundAudio } from "./RetroBackgroundAudio";
@@ -29,8 +37,18 @@ export const metadata: Metadata = {
 
 /** Classic hotlink-friendly GIFs for that Geocities energy. */
 
-export default function RetroHomePage() {
+export default async function RetroHomePage() {
   const year = new Date().getFullYear();
+
+  let viewer: BlogViewer = "anonymous";
+  let posts: BlogPost[] = [];
+  let blogUnavailable = false;
+  try {
+    viewer = await getBlogViewer();
+    posts = await listBlogPosts(viewer);
+  } catch {
+    blogUnavailable = true;
+  }
 
   return (
     <div style={retroPageStyle}>
@@ -211,6 +229,79 @@ export default function RetroHomePage() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={Y2K_GIFS.construction} alt="Under construction" width={120} />
       </center>
+
+      <hr
+        style={{ border: "none", borderTop: "4px dashed #ff0", margin: "16px 0" }}
+      />
+
+      <h2 id="blog" style={{ color: "#ff00ff", textAlign: "center" }}>
+        :: BLOG ::
+      </h2>
+
+      <table width="100%" cellPadding={6} style={retroTableBorder}>
+        <tbody>
+          {blogUnavailable ? (
+            <tr>
+              <td align="center" style={{ backgroundColor: "#0a0a44" }}>
+                blog unavailable
+              </td>
+            </tr>
+          ) : posts.length === 0 ? (
+            <tr>
+              <td align="center" style={{ backgroundColor: "#0a0a44" }}>
+                No posts yet... check back l8r!
+              </td>
+            </tr>
+          ) : (
+            posts.map((post) => (
+              <tr key={post.id}>
+                <td style={{ backgroundColor: "#0a0a44" }}>
+                  <Link href={`/retro/blog/${post.id}`} style={retroLinkStyle}>
+                    <b style={{ fontSize: "17px" }}>{post.title}</b>
+                  </Link>
+                  {post.visibility !== "public" ? (
+                    <>
+                      {" "}
+                      <span style={retroTagStyle}>
+                        {post.visibility === "members"
+                          ? "[MEMBERS ONLY]"
+                          : "[PRIVATE]"}
+                      </span>
+                    </>
+                  ) : null}
+                  <p
+                    style={{
+                      fontSize: "12px",
+                      color: "#0ff",
+                      margin: "4px 0",
+                    }}
+                  >
+                    {formatBlogTimestamp(post.createdAt, post.timeZone)}
+                    {" ~ "}
+                    {post.locationLabel ?? "somewhere on the internet"}
+                  </p>
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+
+      <p style={{ textAlign: "center" }}>
+        {viewer === "anonymous" ? (
+          <>
+            <a href="/api/auth/discord?returnTo=/retro" style={retroLinkStyle}>
+              ~ members: log in w/ Discord ~
+            </a>{" "}
+          </>
+        ) : null}
+        <Link
+          href="/retro/blog/new"
+          style={{ ...retroLinkStyle, fontSize: "12px" }}
+        >
+          ~ admin: write a post ~
+        </Link>
+      </p>
 
       <h2 id="projects" style={{ color: "#ff00ff", textAlign: "center" }}>
         {homeProjectsIntro.heading}

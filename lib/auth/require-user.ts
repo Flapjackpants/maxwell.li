@@ -67,3 +67,12 @@ export async function requireAdmin() {
 
   return { error: null, session: resolved };
 }
+
+/** Admin session or null — safe on pages, never throws on a missing cookie. */
+export async function getAdminSession(): Promise<SessionPayload | null> {
+  const session = await getSession();
+  if (!session) return null;
+
+  const resolved = await resolveAdminSession(session);
+  return resolved.isAdmin ? resolved : null;
+}
