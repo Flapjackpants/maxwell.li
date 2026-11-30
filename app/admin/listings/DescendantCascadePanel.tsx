@@ -19,6 +19,16 @@ type CascadeState = {
   initialSuggestions?: DescendantSuggestion[];
 };
 
+type CascadeRequest = {
+  sourceListingId: number;
+  action: DescendantCascadeAction;
+};
+
+type DescendantFetchResult =
+  | { status: "ok"; suggestions: DescendantSuggestion[] }
+  | { status: "unavailable" }
+  | { status: "error" };
+
 const ACTION_LABELS: Record<DescendantCascadeAction, string> = {
   reprice: "Recalculate prices",
   offsale: "Take off sale",
@@ -51,7 +61,77 @@ export function DescendantCascadePanel({
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [skipInitial, setSkipInitial] = useState(false);
+  const [request, setRequest] = useState<CascadeRequest | null>(null);
+  const [prevCascadeKey, setPrevCascadeKey] = useState<string | null | undefined>(
+    undefined,
+  );
+
+  const cascadeKey = cascade
+    ? `${cascade.sourceListingId}:${cascade.action}`
+    : null;
+
+  // Reset the panel for a new cascade during render, and decide whether to
+  // show the suggestions the caller already computed or to fetch fresh ones.
+  if (prevCascadeKey !== cascadeKey) {
+    setPrevCascadeKey(cascadeKey);
+    setStatusMessage(null);
+    if (!cascade) {
+      setSuggestions([]);
+      setSelected(new Set());
+      setRequest(null);
+    } else if (cascade.initialSuggestions) {
+      setSuggestions(cascade.initialSuggestions);
+      setSelected(
+        new Set(cascade.initialSuggestions.map((entry) => entry.listingId)),
+      );
+      setLoading(false);
+      setRequest(null);
+    } else {
+      setLoading(true);
+      setError(null);
+      setRequest({
+        sourceListingId: cascade.sourceListingId,
+        action: cascade.action,
+      });
+    }
+  }
+
+  const fetchDescendants = useCallback(
+    async (
+      sourceListingId: number,
+      action: DescendantCascadeAction,
+    ): Promise<DescendantFetchResult> => {
+      try {
+        const res = await fetch(
+          `/api/listings/${sourceListingId}/descendants?action=${action}`,
+          { credentials: "include", cache: "no-store" },
+        );
+        if (!res.ok) return { status: "unavailable" };
+        const data = (await res.json()) as {
+          suggestions: DescendantSuggestion[];
+        };
+        return { status: "ok", suggestions: data.suggestions };
+      } catch {
+        return { status: "error" };
+      }
+    },
+    [],
+  );
+
+  const applyDescendantResult = useCallback(
+    (result: DescendantFetchResult) => {
+      if (result.status === "ok") {
+        setSuggestions(result.suggestions);
+        setSelected(new Set(result.suggestions.map((entry) => entry.listingId)));
+        return;
+      }
+      setSuggestions([]);
+      if (result.status === "error") {
+        setError("Could not load descendant suggestions.");
+      }
+    },
+    [],
+  );
 
   const loadFresh = useCallback(async () => {
     if (!cascade) {
@@ -62,48 +142,28 @@ export function DescendantCascadePanel({
 
     setLoading(true);
     setError(null);
-    try {
-      const res = await fetch(
-        `/api/listings/${cascade.sourceListingId}/descendants?action=${cascade.action}`,
-        { credentials: "include", cache: "no-store" },
+    applyDescendantResult(
+      await fetchDescendants(cascade.sourceListingId, cascade.action),
+    );
+    setLoading(false);
+  }, [cascade, applyDescendantResult, fetchDescendants]);
+
+  useEffect(() => {
+    if (!request) return;
+    let cancelled = false;
+    void (async () => {
+      const result = await fetchDescendants(
+        request.sourceListingId,
+        request.action,
       );
-      if (!res.ok) {
-        setSuggestions([]);
-        return;
-      }
-      const data = (await res.json()) as { suggestions: DescendantSuggestion[] };
-      setSuggestions(data.suggestions);
-      setSelected(new Set(data.suggestions.map((entry) => entry.listingId)));
-    } catch {
-      setSuggestions([]);
-      setError("Could not load descendant suggestions.");
-    } finally {
+      if (cancelled) return;
+      applyDescendantResult(result);
       setLoading(false);
-    }
-  }, [cascade]);
-
-  useEffect(() => {
-    setSkipInitial(false);
-    setStatusMessage(null);
-  }, [cascade?.sourceListingId, cascade?.action]);
-
-  useEffect(() => {
-    if (!cascade) {
-      setSuggestions([]);
-      setSelected(new Set());
-      return;
-    }
-
-    if (!skipInitial && cascade.initialSuggestions) {
-      setSuggestions(cascade.initialSuggestions);
-      setSelected(
-        new Set(cascade.initialSuggestions.map((entry) => entry.listingId)),
-      );
-      return;
-    }
-
-    void loadFresh();
-  }, [cascade, skipInitial, loadFresh]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [request, applyDescendantResult, fetchDescendants]);
 
   if (!cascade) return null;
 
@@ -137,7 +197,6 @@ export function DescendantCascadePanel({
       await onRefreshListings();
 
       if (cascade!.action === "reprice") {
-        setSkipInitial(true);
         setStatusMessage(
           `Updated ${data.updated?.length ?? selected.size} listing(s).`,
         );
@@ -224,7 +283,6 @@ export function DescendantCascadePanel({
                   type="button"
                   style={{ ...retroBtnStyle, fontSize: 11 }}
                   onClick={() => {
-                    setSkipInitial(true);
                     setStatusMessage(null);
                     void loadFresh();
                   }}
@@ -316,7 +374,6 @@ export function DescendantCascadePanel({
                   style={retroBtnStyle}
                   disabled={applying || loading}
                   onClick={() => {
-                    setSkipInitial(true);
                     setStatusMessage(null);
                     void loadFresh();
                   }}

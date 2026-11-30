@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import craftingData from "@/lib/shop/crafting-recipes.json";
 import { retroBtnStyle, retroTableBorder } from "@/lib/retro-theme";
 import {
@@ -36,32 +36,35 @@ export function CraftingSuggestionsPanel({
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState(true);
 
-  const load = useCallback(async () => {
-    if (listingCount === 0) {
-      setSuggestions([]);
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await fetch("/api/listings/crafting-suggestions", {
-        credentials: "include",
-      });
-      if (!res.ok) {
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (listingCount === 0) {
         setSuggestions([]);
         return;
       }
-      const data = (await res.json()) as { suggestions: CraftingSuggestion[] };
-      setSuggestions(data.suggestions);
-    } catch {
-      setSuggestions([]);
-    } finally {
-      setLoading(false);
-    }
+      setLoading(true);
+      try {
+        const res = await fetch("/api/listings/crafting-suggestions", {
+          credentials: "include",
+        });
+        if (cancelled) return;
+        if (!res.ok) {
+          setSuggestions([]);
+          return;
+        }
+        const data = (await res.json()) as { suggestions: CraftingSuggestion[] };
+        setSuggestions(data.suggestions);
+      } catch {
+        if (!cancelled) setSuggestions([]);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [listingCount]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   if (listingCount === 0) return null;
 

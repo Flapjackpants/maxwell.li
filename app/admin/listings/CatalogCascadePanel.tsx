@@ -26,42 +26,68 @@ export function CatalogCascadePanel({
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [prevOpen, setPrevOpen] = useState(open);
 
-  const loadFresh = useCallback(async () => {
-    setLoading(true);
+  // Reset the panel whenever it is opened or dismissed, during render.
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    setStatusMessage(null);
     setError(null);
+    if (!open) {
+      setSuggestions([]);
+      setSelected(new Set());
+      setLoading(false);
+    }
+  }
+
+  const fetchSuggestions = useCallback(async () => {
     try {
       const res = await fetch("/api/listings/price-cascade", {
         credentials: "include",
         cache: "no-store",
       });
-      if (!res.ok) {
+      if (!res.ok) return null;
+      const data = (await res.json()) as { suggestions: DescendantSuggestion[] };
+      return data.suggestions;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const applySuggestions = useCallback(
+    (next: DescendantSuggestion[] | null) => {
+      if (next === null) {
         setSuggestions([]);
         setError("Could not load price suggestions.");
         return;
       }
-      const data = (await res.json()) as { suggestions: DescendantSuggestion[] };
-      setSuggestions(data.suggestions);
-      setSelected(new Set(data.suggestions.map((entry) => entry.listingId)));
-    } catch {
-      setSuggestions([]);
-      setError("Could not load price suggestions.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      setSuggestions(next);
+      setSelected(new Set(next.map((entry) => entry.listingId)));
+    },
+    [],
+  );
+
+  const loadFresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    applySuggestions(await fetchSuggestions());
+    setLoading(false);
+  }, [applySuggestions, fetchSuggestions]);
 
   useEffect(() => {
-    if (!open) {
-      setSuggestions([]);
-      setSelected(new Set());
-      setStatusMessage(null);
-      setError(null);
-      return;
-    }
-    setStatusMessage(null);
-    void loadFresh();
-  }, [open, loadFresh]);
+    if (!open) return;
+    let cancelled = false;
+    void (async () => {
+      setLoading(true);
+      const next = await fetchSuggestions();
+      if (cancelled) return;
+      applySuggestions(next);
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, applySuggestions, fetchSuggestions]);
 
   if (!open) return null;
 

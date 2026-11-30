@@ -1,5 +1,4 @@
-import type { CSSProperties } from "react";
-import { listingCardStyle, retroTableBorder } from "@/lib/retro-theme";
+import { listingCardStyle } from "@/lib/retro-theme";
 
 export { listingCardStyle };
 

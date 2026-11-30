@@ -36,7 +36,6 @@ export function getYoutubeVideoId(url: string): string | null {
 }
 
 const GH = "https://github.com/Flapjackpants";
-const PLACEHOLDER = "/project-placeholder.png";
 
 export const PROJECTS = [
   {
