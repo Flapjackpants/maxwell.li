@@ -144,7 +144,9 @@ test("blog write API, markdown rendering and visibility filtering", async () => 
       assert.equal(zone.status, 201);
       const zonePost = (await zone.json()).post;
       assert.equal(zonePost.timeZone, null);
-      assert.equal((await request(`/retro/blog/${zonePost.id}`)).status, 200);
+      const zonePage = await pageHtml(`/retro/blog/${zonePost.id}`);
+      assert.equal(zonePage.status, 200);
+      assert.match(zonePage.html, /[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s[AP]M UTC/);
 
       // 3. anonymous read page renders markdown media but never raw HTML
       const anonymousPage = await pageHtml(`/retro/blog/${post.id}`);
@@ -160,6 +162,9 @@ test("blog write API, markdown rendering and visibility filtering", async () => 
       );
       assert.ok(anonymousPage.html.includes("Ithaca, New York, US"));
       assert.ok(!anonymousPage.html.includes("<script>alert(1)</script>"));
+      assert.ok(!anonymousPage.html.includes("unknown time"));
+      assert.match(anonymousPage.html, /\d{4}, \d{1,2}:\d{2}\s[AP]M E[SD]T/);
+      assert.match(anonymousPage.html, /<p style="margin:0 0 1em;white-space:pre-line">/);
 
       // 4. per-post visibility
       const secret = await request("/api/blog", {

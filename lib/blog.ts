@@ -128,9 +128,13 @@ export type BlogUpdateInput = z.infer<typeof blogUpdateSchema>;
 
 /** en-US medium date + short time + zone abbreviation; invalid zone falls back to UTC. */
 export function formatBlogTimestamp(date: Date, timeZone: string | null): string {
+  // Explicit fields: Intl throws "Invalid option" if timeZoneName is mixed with dateStyle/timeStyle.
   const options: Intl.DateTimeFormatOptions = {
-    dateStyle: "medium",
-    timeStyle: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
     timeZoneName: "short",
   };
 

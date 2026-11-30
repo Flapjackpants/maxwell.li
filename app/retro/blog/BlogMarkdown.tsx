@@ -53,6 +53,10 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 }
 
 const components: Components = {
+  // Tailwind preflight zeroes <p> margins; restore paragraph gaps and keep single line breaks.
+  p({ children }) {
+    return <p style={{ margin: "0 0 1em", whiteSpace: "pre-line" }}>{children}</p>;
+  },
   img({ src, alt }) {
     return (
       <MarkdownImage src={typeof src === "string" ? src : undefined} alt={alt} />
