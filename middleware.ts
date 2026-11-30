@@ -14,7 +14,10 @@ function isAdminSession(session: {
 
 function isProtectedPath(pathname: string): boolean {
   return (
-    pathname.startsWith("/admin") || pathname.startsWith("/dashboard")
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/dashboard") ||
+    pathname === "/retro/blog/new" ||
+    /^\/retro\/blog\/\d+\/edit$/.test(pathname)
   );
 }
 
@@ -44,5 +47,11 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/dashboard", "/dashboard/:path*"],
+  matcher: [
+    "/admin/:path*",
+    "/dashboard",
+    "/dashboard/:path*",
+    "/retro/blog/new",
+    "/retro/blog/:id/edit",
+  ],
 };

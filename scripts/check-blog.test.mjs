@@ -72,13 +72,14 @@ async function sessionCookie(discordId, userId) {
   return `shop_session=${token}`;
 }
 
-function request(pathname, { method = "GET", cookie, body } = {}) {
+function request(pathname, { method = "GET", cookie, body, redirect } = {}) {
   const headers = {};
   if (cookie) headers.Cookie = cookie;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   return fetch(new URL(pathname, base), {
     method,
     headers,
+    redirect,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
@@ -269,6 +270,49 @@ test("blog write API, markdown rendering and visibility filtering", async () => 
       assert.equal(
         (await request(`/api/blog/${post.id}`, { method: "DELETE", cookie: admin })).status,
         404,
+      );
+
+      // 8. editor pages are gated and render the form for admins
+      const anonymousNew = await request("/retro/blog/new", { redirect: "manual" });
+      assert.ok(anonymousNew.status >= 300 && anonymousNew.status < 400);
+      assert.ok(
+        (anonymousNew.headers.get("location") ?? "").includes(
+          "/api/auth/discord?returnTo=%2Fretro%2Fblog%2Fnew",
+        ),
+      );
+
+      const memberNew = await request("/retro/blog/new", {
+        cookie: member,
+        redirect: "manual",
+      });
+      assert.ok(memberNew.status >= 300 && memberNew.status < 400);
+      assert.ok(
+        (memberNew.headers.get("location") ?? "").includes(
+          "/shop?error=admin_required",
+        ),
+      );
+
+      const adminNew = await pageHtml("/retro/blog/new", admin);
+      assert.equal(adminNew.status, 200);
+      assert.ok(adminNew.html.includes("<textarea"));
+      assert.ok(adminNew.html.includes("members"));
+
+      const adminEdit = await pageHtml(`/retro/blog/${zonePost.id}/edit`, admin);
+      assert.equal(adminEdit.status, 200);
+      assert.ok(adminEdit.html.includes("Zone Test"));
+      assert.equal(
+        (await request(`/retro/blog/999/edit`, { cookie: admin })).status,
+        404,
+      );
+
+      const anonymousEdit = await request(`/retro/blog/${zonePost.id}/edit`, {
+        redirect: "manual",
+      });
+      assert.ok(anonymousEdit.status >= 300 && anonymousEdit.status < 400);
+      assert.ok(
+        (anonymousEdit.headers.get("location") ?? "").includes(
+          `/api/auth/discord?returnTo=${encodeURIComponent(`/retro/blog/${zonePost.id}/edit`)}`,
+        ),
       );
     });
   } finally {
