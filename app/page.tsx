@@ -14,6 +14,7 @@ import {
   PROFILE_IMAGE_URL,
 } from "@/lib/home-content";
 import { getPinnedProjects } from "@/lib/projects";
+import { DesktopWindow } from "./components/DesktopWindow";
 import { ProjectDeck } from "./components/ProjectDeck";
 import { AboutScene, HeroScene } from "./components/HomeScenes";
 import { PortfolioBackground } from "./components/PortfolioBackground";
@@ -69,7 +70,7 @@ export default function Home() {
           <SectionRail items={railLinks} active={activeSection} />
 
           <main>
-            <section id="bio" className="hero">
+            <section id="bio" className="hero" data-window-area>
               <div className="section__inner">
                 <motion.div {...fadeUp}>
                   <HeroScene
@@ -129,18 +130,20 @@ export default function Home() {
               </div>
             </section>
 
-            <section id="cv" className="section">
+            <section id="cv" className="section" data-window-area>
               <div className="section__inner">
-                <motion.div {...fadeUp} className="hud-panel">
-                  <WinBar />
-                  <div className="hud-panel__body cv-row">
-                    <h2 className="cv-row__heading">Resume</h2>
-                    <a href={homeCv.pdfHref} className="btn btn--primary">
-                      <FileText aria-hidden />
-                      Download PDF
-                    </a>
-                  </div>
-                </motion.div>
+                <DesktopWindow>
+                  <motion.div {...fadeUp} className="hud-panel">
+                    <WinBar />
+                    <div className="hud-panel__body cv-row">
+                      <h2 className="cv-row__heading">Resume</h2>
+                      <a href={homeCv.pdfHref} className="btn btn--primary">
+                        <FileText aria-hidden />
+                        Download PDF
+                      </a>
+                    </div>
+                  </motion.div>
+                </DesktopWindow>
               </div>
             </section>
           </main>

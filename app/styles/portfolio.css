@@ -481,6 +481,18 @@ a:hover .text-link,
 .win-btn { display: inline-flex; align-items: center; justify-content: center; width: var(--win-btn); height: var(--win-btn); background: var(--win-grey); color: var(--win-dark); box-shadow: var(--win-raised); }
 .win-btn svg { width: 70%; height: 70%; stroke-width: 3; }
 
+/* Keep the layout slot still. Only the visible panel moves and receives clicks. */
+[data-window-area] { isolation: isolate; }
+.desktop-window { position: relative; pointer-events: none; }
+.desktop-window > * { pointer-events: auto; }
+
+@media (min-width: 1024px) and (pointer: fine) {
+  .desktop-window > * { translate: var(--window-offset); }
+  .desktop-window .hud-panel__bar { cursor: grab; user-select: none; }
+  .desktop-window .hud-panel__bar:active { cursor: grabbing; }
+  .desktop-window .win-controls { cursor: default; }
+}
+
 .wire-cage { position: relative; width: 100%; }
 .wire-cage__back, .wire-cage__front { position: absolute; inset: -6%; width: 112%; height: 112%; overflow: visible; pointer-events: none; }
 .wire-cage__back { z-index: 0; }
@@ -597,6 +609,7 @@ a:hover .text-link,
   width: 100%;
   row-gap: var(--s-8);
   align-items: center;
+  perspective: var(--plate-perspective);
 }
 
 .mosaic {
@@ -604,7 +617,6 @@ a:hover .text-link,
   height: var(--media-tall);
   grid-template-rows: 3fr 2fr;
   gap: var(--s-2);
-  perspective: var(--plate-perspective);
   overflow: visible;
 }
 
@@ -615,18 +627,23 @@ a:hover .text-link,
 }
 
 .mosaic__cell {
-  position: relative;
   flex: 2 1 0;
   min-width: 0;
+}
+
+.mosaic__plate {
+  height: 100%;
   will-change: transform;
-  transition: scale var(--dur) var(--ease);
 }
 
 .mosaic__window {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
+  transform-origin: top right;
+  transition: scale var(--dur) var(--ease);
 }
 
 .mosaic__frame {
@@ -697,13 +714,12 @@ a:hover .text-link,
 
 .mosaic__cell--open,
 .mosaic__cell:has(:focus-visible) { z-index: 5; }
-.mosaic__row:has(.mosaic__cell--open, :focus-visible) { position: relative; z-index: 5; }
 .mosaic__cell--open .win-tip,
 .mosaic__cell:has(:focus-visible) .win-tip { opacity: 1; }
 
 @media (hover: hover) {
-  .mosaic__cell:hover { z-index: 5; scale: var(--win-hover-scale); }
-  .mosaic__row:has(.mosaic__cell:hover) { position: relative; z-index: 5; }
+  .mosaic__cell:hover { z-index: 5; }
+  .mosaic__cell:hover .mosaic__window { scale: var(--win-hover-scale); }
   .mosaic__cell:hover .mosaic__img { filter: none; }
   .mosaic__cell:hover .mosaic__frame::after { opacity: 0; }
   .mosaic__cell:hover .win-tip { opacity: 1; transition: opacity var(--dur) var(--ease) 300ms; }
