@@ -116,14 +116,16 @@ export default function Home() {
 
             <section id="projects" className="section">
               <div className="section__inner section__inner--poster">
-                <motion.h2 {...fadeUp} className="section__title">
-                  {homeProjectsIntro.heading}
-                </motion.h2>
-
-                <ProjectDeck
-                  projects={pinnedProjects}
-                  seeAllLabel={homeProjectsIntro.listAllLabel}
-                />
+                <div className="featured-header">
+                  <motion.h2 {...fadeUp} className="section__title">
+                    {homeProjectsIntro.heading}
+                  </motion.h2>
+                  <Link href="/projects" className="archive-link">
+                    {homeProjectsIntro.listAllLabel}
+                    <ArrowRight aria-hidden />
+                  </Link>
+                </div>
+                <ProjectDeck projects={pinnedProjects} />
               </div>
             </section>
 

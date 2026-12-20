@@ -3,19 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Project } from "@/lib/projects";
 import { TerminalWindow } from "./AsciiWindows";
 
 const IMAGE_SIZES = "(max-width: 1023px) 100vw, 52vw";
 
-export function ProjectDeck({
-  projects,
-  seeAllLabel,
-}: {
-  projects: readonly Project[];
-  seeAllLabel: string;
-}) {
+export function ProjectDeck({ projects }: { projects: readonly Project[] }) {
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLOListElement>(null);
   const count = projects.length;
@@ -87,13 +81,10 @@ export function ProjectDeck({
         <button type="button" className="icon-btn" aria-label="Previous project" onClick={() => go(active - 1)}>
           <ChevronLeft aria-hidden />
         </button>
+        <span className="deck__counter" aria-hidden="true">{active + 1} / {count}</span>
         <button type="button" className="icon-btn" aria-label="Next project" onClick={() => go(active + 1)}>
           <ChevronRight aria-hidden />
         </button>
-        <span className="deck__counter" aria-hidden="true">{active + 1} / {count}</span>
-        <Link href="/projects" className="btn btn--ghost deck__all">
-          {seeAllLabel}<ArrowRight aria-hidden />
-        </Link>
       </div>
     </section>
   );

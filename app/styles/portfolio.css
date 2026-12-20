@@ -66,6 +66,8 @@
   padding: var(--s-16) var(--gutter) var(--s-24);
 }
 
+/* Open projects at the top without animating through the entire archive. */
+html:has(.projects-main) { scroll-behavior: auto; }
 .projects-main { padding-top: var(--s-6); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -431,6 +433,10 @@ a:hover .text-link,
 
 .portfolio-root .section__title {
   font-size: var(--fs-section);
+}
+
+.portfolio-root .section__inner > .section__title,
+.featured-header {
   margin-bottom: var(--s-8);
 }
 
@@ -745,6 +751,38 @@ a:hover .text-link,
 }
 
 /* ─── Home: project deck ───────────────────────────────────────────────── */
+.featured-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+
+.archive-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-4);
+  min-height: var(--s-12);
+  padding: var(--s-3) var(--s-6);
+  background: var(--accent);
+  color: var(--win-dark);
+  box-shadow: var(--win-raised);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+  transition: background-color var(--dur) var(--ease);
+}
+
+.archive-link svg {
+  width: var(--icon);
+  height: var(--icon);
+  transition: transform var(--dur) var(--ease);
+}
+
+.archive-link:is(:hover, :focus-visible) { background: var(--accent-strong); }
+.archive-link:is(:hover, :focus-visible) svg { transform: translateX(var(--s-1)); }
+.archive-link:active { box-shadow: var(--win-sunken); }
+
 .hud-frame {
   position: relative;
   border: 1px solid var(--line-strong);
@@ -831,19 +869,20 @@ a:hover .text-link,
 
 .deck__controls {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: var(--s-2);
   min-width: 0;
   padding-top: var(--s-4);
   border-top: 1px solid var(--line);
 }
 
-.deck__counter { margin-inline: var(--s-2); color: var(--n-400); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.deck__all { margin-left: auto; }
+.deck__counter { min-width: var(--s-16); text-align: center; color: var(--n-400); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
-@media (max-width: 374px) {
-  .deck__all { width: 100%; }
+@media (max-width: 639px) {
+  #projects { padding-top: var(--s-12); }
+  .featured-header { flex-direction: column; align-items: stretch; margin-bottom: var(--s-6); }
+  .deck { gap: var(--s-4); }
 }
 
 @media (min-width: 1024px) {
