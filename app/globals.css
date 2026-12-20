@@ -170,7 +170,6 @@
   --fs-section: clamp(2.25rem, 4.5vw, 3.5rem);
   --fs-xl: clamp(1.5rem, 2.25vw, 2rem);
   --lh-body: 1.55;
-  --index-size: 2rem;
   --social-size: var(--s-12);
 }
 

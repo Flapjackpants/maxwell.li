@@ -13,9 +13,8 @@ export default function ProjectsLayout({
         <header className="site-header">
           <div className="site-header__inner">
             <Link href="/" className="site-brand">
-              ← Index
+              ← Home
             </Link>
-            <span className="site-label">ARCHIVE // WORK</span>
           </div>
         </header>
         <div className="site-main site-main--poster">{children}</div>

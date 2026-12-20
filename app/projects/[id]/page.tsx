@@ -92,14 +92,13 @@ export default async function ProjectDetailPage({ params }: Props) {
           />
         </div>
         <div className="detail__hero-copy">
-          <p className="eyebrow">CASE_STUDY // {project.id.toUpperCase()}</p>
           <h1 className="detail__title">{project.title}</h1>
         </div>
       </header>
 
       <div className="detail__grid">
         <aside className="detail__data hud-panel">
-          <WinBar title={project.id.toUpperCase()} />
+          <WinBar />
           <div className="hud-panel__body">
             <ul className="tag-list">
               {project.tags.map((tag) => (

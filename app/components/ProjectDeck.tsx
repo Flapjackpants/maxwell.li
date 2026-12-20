@@ -8,7 +8,6 @@ import type { Project } from "@/lib/projects";
 import { TerminalWindow } from "./AsciiWindows";
 
 const IMAGE_SIZES = "(max-width: 1023px) 100vw, 52vw";
-const pad = (n: number) => String(n).padStart(2, "0");
 
 export function ProjectDeck({
   projects,
@@ -49,15 +48,14 @@ export function ProjectDeck({
               aria-label={`Show ${item.title}`}
               onClick={() => go(i)}
             >
-              <span>{pad(i + 1)}</span>
-              <span>{item.id.toUpperCase()}</span>
+              {item.title}
             </button>
           </li>
         ))}
       </ol>
 
       <div className="deck__screen hud-frame">
-        <Link href={`/projects/${project.id}`} aria-label={`${project.title} — open case study`} draggable={false}>
+        <Link href={`/projects/${project.id}`} aria-label={`View ${project.title}`} draggable={false}>
           {projects.map((item, i) => (
             <Image
               key={item.id}
@@ -75,13 +73,12 @@ export function ProjectDeck({
 
       <div className="deck__details">
         <div className="deck__info" aria-live="polite" key={project.id}>
-          <p className="eyebrow">{pad(active + 1)} / {pad(count)}</p>
           <h3 className="deck__title">{project.title}</h3>
           <p className="deck__description">{project.description}</p>
           <ul className="tag-list">
             {project.tags.map((tag) => <li key={tag} className="tag">{tag}</li>)}
           </ul>
-          <Link href={`/projects/${project.id}`} className="text-link">Open case study →</Link>
+          <Link href={`/projects/${project.id}`} className="text-link">View project →</Link>
         </div>
         <TerminalWindow src={project.imageUrl} className="deck__readout" />
       </div>
@@ -93,7 +90,7 @@ export function ProjectDeck({
         <button type="button" className="icon-btn" aria-label="Next project" onClick={() => go(active + 1)}>
           <ChevronRight aria-hidden />
         </button>
-        <span className="deck__counter" aria-hidden="true">{pad(active + 1)} / {pad(count)}</span>
+        <span className="deck__counter" aria-hidden="true">{active + 1} / {count}</span>
         <Link href="/projects" className="btn btn--ghost deck__all">
           {seeAllLabel}<ArrowRight aria-hidden />
         </Link>

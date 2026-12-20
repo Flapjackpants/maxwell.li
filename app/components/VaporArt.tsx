@@ -4,10 +4,9 @@ import { Minus, Square, X } from "lucide-react";
 const panelRidge = "M0 266 105 210 160 230 285 135 340 200 400 240V280H0Z";
 const panelBars = [140, 156, 174, 194].map((y, i) => ({ y, h: 3 + i * 4 }));
 
-export function WinBar({ title }: { title?: string }) {
+export function WinBar() {
   return (
     <span className="hud-panel__bar" aria-hidden="true">
-      <span className="hud-panel__title">{title}</span>
       <span className="win-controls">
         <span className="win-btn"><Minus /></span>
         <span className="win-btn"><Square /></span>

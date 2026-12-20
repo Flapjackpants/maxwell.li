@@ -16,7 +16,6 @@ export function TerminalWindow({
     <div className={`hud-panel terminal ${className ?? ""}`} aria-hidden="true">
       <WinBar />
       <div className="terminal__body">
-        <p className="terminal__prompt">{`C:\\> asciiify ${src.slice(1)}`}</p>
         <AsciiCanvas src={src} textSize={textSize} className="terminal__canvas" />
       </div>
     </div>

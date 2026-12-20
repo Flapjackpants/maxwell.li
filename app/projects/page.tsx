@@ -4,12 +4,9 @@ import type { Metadata } from "next";
 import { getArchiveProjects, isProjectPinned } from "@/lib/projects";
 import { TerminalWindow } from "../components/AsciiWindows";
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
 export const metadata: Metadata = {
-  title: "Projects — Portfolio",
-  description:
-    "Selected engineering work — systems, interfaces, and infrastructure in depth.",
+  title: "Projects — Maxwell Li",
+  description: "Maxwell Li’s software projects, hackathon builds, and research.",
 };
 
 export default function ProjectsIndexPage() {
@@ -18,20 +15,12 @@ export default function ProjectsIndexPage() {
   return (
     <div>
       <header className="page-head page-head--archive">
-        <div className="page-head__copy">
-          <p className="eyebrow">MODULE_ARCHIVE // FULL_INDEX</p>
-          <h1 className="page-head__title">Projects</h1>
-          <p className="page-head__lede">
-            Featured picks (marked Featured) sit at the top — the same short list
-            from the home page. Everything below is the full chronological
-            archive. Open any entry for narrative, stack, and links.
-          </p>
-        </div>
+        <h1 className="page-head__title">Projects</h1>
         <TerminalWindow src="/asciiify.png" className="page-head__readout" />
       </header>
 
       <ul className="project-list">
-        {projects.map((project, i) => {
+        {projects.map((project) => {
           const pinned = isProjectPinned(project.id);
           return (
             <li key={project.id} className={pinned ? "project-row--featured" : undefined}>
@@ -49,10 +38,7 @@ export default function ProjectsIndexPage() {
                   />
                 </div>
                 <div className="project-row__body">
-                  <div className="project-row__index">
-                    <span aria-hidden="true">{`${pad(i + 1)} // ${project.id.toUpperCase()}`}</span>
-                    {pinned ? <span className="project-row__marker">FEATURED</span> : null}
-                  </div>
+                  {pinned && <span className="project-row__marker">Featured</span>}
                   <h2 className="project-row__title">{project.title}</h2>
                   <p className="project-row__desc">{project.description}</p>
                   <ul className="tag-list">
@@ -62,7 +48,7 @@ export default function ProjectsIndexPage() {
                       </li>
                     ))}
                   </ul>
-                  <span className="text-link">Open case study →</span>
+                  <span className="text-link">View project →</span>
                 </div>
               </Link>
             </li>

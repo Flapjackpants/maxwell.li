@@ -15,8 +15,6 @@ import { AsciiCanvas } from "./AsciiCanvas";
 import { SunMountain, WinBar, WireCage } from "./VaporArt";
 import { ScrollScene, useScrubEnabled } from "./ScrollScene";
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
 /* ─── Hero: large portrait that drifts while the copy lifts away ────────── */
 export function HeroScene({
   imageUrl,
@@ -47,7 +45,7 @@ export function HeroScene({
         <div className="hero__left">
           {title}
           <motion.div className="hero__copy hud-panel" style={{ y: copyY, opacity: copyOpacity }}>
-            <WinBar title="BIO.TXT" />
+            <WinBar />
             <div className="hud-panel__body">{children}</div>
           </motion.div>
         </div>
@@ -211,9 +209,8 @@ function AboutStage({
         style={{ opacity: copyOpacity, x: copyX }}
       >
         <div className="hud-panel">
-          <WinBar title={`ABOUT_0${index + 1}.TXT`} />
+          <WinBar />
           <div className="hud-panel__body">
-            <p className="about-stage__index" aria-hidden>{pad(index + 1)}</p>
             <h3 className="about-stage__title">{block.title}</h3>
             <p className="about-stage__body">{block.body}</p>
           </div>
