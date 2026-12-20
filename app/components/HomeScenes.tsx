@@ -12,9 +12,10 @@ import Image from "next/image";
 import { textSizeForProgress } from "@/lib/ascii";
 import type { HomeAboutBlock } from "@/lib/home-content";
 import { AsciiCanvas } from "./AsciiCanvas";
-import { DesktopWindow } from "./DesktopWindow";
+import { DESKTOP_QUERY, DesktopWindow } from "./DesktopWindow";
+import { PhotoViewer, type ViewerPhoto } from "./PhotoViewer";
 import { SunMountain, WinBar, WireCage } from "./VaporArt";
-import { ScrollScene, useScrubEnabled } from "./ScrollScene";
+import { ScrollScene, useMediaQuery, useScrubEnabled } from "./ScrollScene";
 
 /* ─── Hero: large portrait that drifts while the copy lifts away ────────── */
 export function HeroScene({
@@ -85,6 +86,8 @@ function MosaicCell({
   rowLength,
   progress,
   ascii,
+  expanded,
+  onMaximize,
 }: {
   src: string;
   caption: string;
@@ -94,9 +97,17 @@ function MosaicCell({
   rowLength: number;
   progress: MotionValue<number>;
   ascii: boolean;
+  expanded: boolean;
+  onMaximize?: (photo: ViewerPhoto) => void;
 }) {
   const cellRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+
+  function maximize() {
+    if (!cellRef.current) return;
+    setOpen(false);
+    onMaximize?.({ src, caption, source: cellRef.current });
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -127,9 +138,9 @@ function MosaicCell({
 
   return (
     <DesktopWindow className={open ? "mosaic__cell mosaic__cell--open" : "mosaic__cell"}>
-      <motion.div ref={cellRef} className="mosaic__plate" style={{ rotateX, rotateZ, x, y }}>
-        <div className="hud-panel mosaic__window">
-          <WinBar />
+      <motion.div className="mosaic__plate" style={{ rotateX, rotateZ, x, y }}>
+        <div ref={cellRef} className="hud-panel mosaic__window" style={{ opacity: expanded ? 0 : 1 }}>
+          <WinBar caption={caption} onMaximize={onMaximize && maximize} />
           <div className="mosaic__frame">
             <div className="mosaic__img">
               <Image
@@ -170,6 +181,8 @@ function AboutStage({
 }) {
   const reverse = index % 2 === 1;
   const enabled = useScrubEnabled();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const [photo, setPhoto] = useState<ViewerPhoto | null>(null);
   const copyOpacity = useTransform(progress, COPY_RANGE, [0, 1]);
   const copyX = useTransform(
     progress,
@@ -179,6 +192,8 @@ function AboutStage({
   const rowOffsets = block.imageRows.map((_, r) =>
     block.imageRows.slice(0, r).reduce((n, row) => n + row.length, 0),
   );
+
+  if (!desktop && photo) setPhoto(null);
 
   return (
     <div
@@ -201,6 +216,8 @@ function AboutStage({
                 rowLength={row.length}
                 progress={progress}
                 ascii={enabled}
+                expanded={photo?.src === src}
+                onMaximize={desktop ? setPhoto : undefined}
               />
             ))}
           </div>
@@ -215,6 +232,7 @@ function AboutStage({
           </div>
         </motion.div>
       </DesktopWindow>
+      {photo && <PhotoViewer photo={photo} onDismiss={() => setPhoto(null)} />}
     </div>
   );
 }

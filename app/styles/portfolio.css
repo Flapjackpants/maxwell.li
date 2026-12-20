@@ -480,6 +480,9 @@ a:hover .text-link,
 .win-controls { display: inline-flex; flex-shrink: 0; gap: 1px; }
 .win-btn { display: inline-flex; align-items: center; justify-content: center; width: var(--win-btn); height: var(--win-btn); background: var(--win-grey); color: var(--win-dark); box-shadow: var(--win-raised); }
 .win-btn svg { width: 70%; height: 70%; stroke-width: 3; }
+button.win-btn { cursor: pointer; }
+button.win-btn:hover { background: var(--win-mid); }
+button.win-btn:active { box-shadow: var(--win-sunken); }
 
 /* Keep the layout slot still. Only the visible panel moves and receives clicks. */
 [data-window-area] { isolation: isolate; }
@@ -492,6 +495,68 @@ a:hover .text-link,
   .desktop-window .hud-panel__bar:active { cursor: grabbing; }
   .desktop-window .win-controls { cursor: default; }
 }
+
+/* A modal dialog stays above the sticky scenes and their 3D transforms. */
+body:has(.photo-viewer[open]) { overflow: hidden; }
+html:has(.photo-viewer[open][data-gutter]) { scrollbar-gutter: stable; }
+
+.photo-viewer {
+  --win-btn: var(--s-6);
+  --photo-ratio: 1;
+  --caption-space: calc(var(--s-3) + var(--fs-prose) * var(--lh-body));
+  --window-height: calc(90dvh - var(--caption-space));
+  --chrome-height: calc(var(--win-btn) + 2 * var(--s-1) + 3 * var(--win-frame));
+  width: min(90vw, calc((var(--window-height) - var(--chrome-height)) * var(--photo-ratio) + 2 * var(--win-frame)));
+  max-width: 90vw;
+  max-height: var(--window-height);
+  bottom: var(--caption-space);
+  margin: auto;
+  border: 0;
+  overflow: visible;
+}
+
+.photo-viewer[open] { display: flex; flex-direction: column; }
+
+.photo-viewer::backdrop {
+  background: color-mix(in srgb, var(--win-dark) 72%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .photo-viewer::backdrop,
+  .photo-viewer__caption { transition: opacity var(--dur) var(--ease); }
+  .photo-viewer[data-closing]::backdrop,
+  .photo-viewer[data-closing] .photo-viewer__caption { opacity: 0; }
+
+  @starting-style {
+    .photo-viewer[open]::backdrop,
+    .photo-viewer[open] .photo-viewer__caption { opacity: 0; }
+  }
+}
+
+.photo-viewer__caption {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 90vw;
+  padding-top: var(--s-3);
+  color: var(--foreground);
+  font: var(--fs-prose) / var(--lh-body) var(--font-body);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.photo-viewer__frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  aspect-ratio: var(--photo-ratio);
+  margin-top: var(--win-frame);
+  background: var(--win-dark) var(--photo-preview, none) center / contain no-repeat;
+}
+
+.photo-viewer__frame img { object-fit: contain; }
 
 .wire-cage { position: relative; width: 100%; }
 .wire-cage__back, .wire-cage__front { position: absolute; inset: -6%; width: 112%; height: 112%; overflow: visible; pointer-events: none; }
