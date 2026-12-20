@@ -206,8 +206,9 @@
   gap: var(--s-4);
 }
 
-/* Anchored sections clear the sticky header. */
-[id] {
+/* Keep section anchors and newly opened project pages below the sticky header. */
+[id],
+.site-main--poster > * {
   scroll-margin-top: var(--s-16);
 }
 
