@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Bodoni_Moda, JetBrains_Mono, VT323 } from "next/font/google";
+import { homeHero } from "@/lib/home-content";
 import { retroFont } from "@/lib/retro-font";
 import "./globals.css";
 
@@ -23,8 +24,8 @@ const vt323 = VT323({
 });
 
 export const metadata: Metadata = {
-  title: "Portfolio",
-  description: "Engineering the future — portfolio and selected work.",
+  title: homeHero.title,
+  description: homeHero.lede,
 };
 
 export default function RootLayout({
