@@ -5,7 +5,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Project } from "@/lib/projects";
-import { TerminalWindow } from "./AsciiWindows";
 
 const IMAGE_SIZES = "(max-width: 1023px) 100vw, 52vw";
 
@@ -74,17 +73,15 @@ export function ProjectDeck({ projects }: { projects: readonly Project[] }) {
           </ul>
           <Link href={`/projects/${project.id}`} className="text-link">View project →</Link>
         </div>
-        <TerminalWindow src={project.imageUrl} className="deck__readout" />
-      </div>
-
-      <div className="deck__controls">
-        <button type="button" className="icon-btn" aria-label="Previous project" onClick={() => go(active - 1)}>
-          <ChevronLeft aria-hidden />
-        </button>
-        <span className="deck__counter" aria-hidden="true">{active + 1} / {count}</span>
-        <button type="button" className="icon-btn" aria-label="Next project" onClick={() => go(active + 1)}>
-          <ChevronRight aria-hidden />
-        </button>
+        <div className="deck__controls">
+          <button type="button" className="icon-btn" aria-label="Previous project" onClick={() => go(active - 1)}>
+            <ChevronLeft aria-hidden />
+          </button>
+          <span className="deck__counter" aria-hidden="true">{active + 1} / {count}</span>
+          <button type="button" className="icon-btn" aria-label="Next project" onClick={() => go(active + 1)}>
+            <ChevronRight aria-hidden />
+          </button>
+        </div>
       </div>
     </section>
   );

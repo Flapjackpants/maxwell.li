@@ -3,7 +3,6 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ArrowRight } from "lucide-react";
 import { getArchiveProjects, isProjectPinned } from "@/lib/projects";
-import { TerminalWindow } from "../components/AsciiWindows";
 
 export const metadata: Metadata = {
   title: "Projects — Maxwell Li",
@@ -17,7 +16,6 @@ export default function ProjectsIndexPage() {
     <div>
       <header className="page-head page-head--archive">
         <h1 className="page-head__title">Projects</h1>
-        <TerminalWindow src="/asciiify.png" className="page-head__readout" />
       </header>
 
       <ul className="project-list">

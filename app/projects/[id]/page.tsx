@@ -9,8 +9,6 @@ import {
   getProjectById,
   getYoutubeVideoId,
 } from "@/lib/projects";
-import { WinBar } from "../../components/VaporArt";
-import { TerminalWindow } from "../../components/AsciiWindows";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -83,34 +81,30 @@ export default async function ProjectDetailPage({ params }: Props) {
 
       <h1 className="detail__title">{project.title}</h1>
       <div className="detail__grid">
-        <div className="detail__hero-media hud-frame">
-          <Image
-            src={project.imageUrl}
-            alt={project.imageAlt ?? ""}
-            fill
-            preload
-            className="img-contain"
-            sizes="(max-width: 1023px) 100vw, 704px"
-          />
-        </div>
-        <aside className="detail__data hud-panel">
-          <WinBar />
-          <div className="hud-panel__body">
-            <ul className="tag-list">
-              {project.tags.map((tag) => (
-                <li key={tag} className="tag">{tag}</li>
-              ))}
-            </ul>
-            <div className="detail__actions">
-              {project.githubUrl && (
-                <a href={project.githubUrl} target="_blank" rel="noopener noreferrer" className="btn btn--ghost">
-                  <Github aria-hidden />
-                  Repository
-                </a>
-              )}
-              {project.liveUrl ? <LiveLink href={project.liveUrl} className="btn btn--ghost" /> : null}
-            </div>
-            <TerminalWindow src={project.imageUrl} className="detail__readout" />
+        <aside className="detail__data">
+          <div className="detail__hero-media hud-frame">
+            <Image
+              src={project.imageUrl}
+              alt={project.imageAlt ?? ""}
+              fill
+              preload
+              className="img-contain"
+              sizes="(max-width: 1023px) 100vw, 520px"
+            />
+          </div>
+          <ul className="tag-list">
+            {project.tags.map((tag) => (
+              <li key={tag} className="tag">{tag}</li>
+            ))}
+          </ul>
+          <div className="detail__actions">
+            {project.githubUrl && (
+              <a href={project.githubUrl} target="_blank" rel="noopener noreferrer" className="btn btn--ghost">
+                <Github aria-hidden />
+                Repository
+              </a>
+            )}
+            {project.liveUrl ? <LiveLink href={project.liveUrl} className="btn btn--ghost" /> : null}
           </div>
         </aside>
         <div className="detail__main">
