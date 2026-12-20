@@ -152,9 +152,9 @@
   }
 }
 
-/* Keep the sunset's ink, mask and accent colors and the terminal font intact. */
-.home-root {
-  --home-bg: #101010;
+/* Home and projects share a neutral palette. The artwork and ASCII keep their own fonts and colors. */
+.portfolio-root {
+  --portfolio-bg: #101010;
   --foreground: #f5f5f2;
   --n-900: #191919;
   --n-500: #767676;
@@ -169,12 +169,14 @@
   --tracking-title: -0.025em;
   --fs-section: clamp(2.25rem, 4.5vw, 3.5rem);
   --fs-xl: clamp(1.5rem, 2.25vw, 2rem);
+  --fs-prose: clamp(1.0625rem, 1rem + 0.2vw, 1.125rem);
   --lh-body: 1.55;
+  --lh-prose: 1.65;
   --social-size: var(--s-12);
 }
 
 @media (min-width: 1024px) {
-  .home-root {
+  .portfolio-root {
     --fs-hero-name: min(9vw, 6.75rem);
   }
 }

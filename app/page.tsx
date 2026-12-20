@@ -37,7 +37,7 @@ export default function Home() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="page-root site-root home-root">
+      <div className="page-root site-root portfolio-root">
         <PortfolioBackground plain />
         <div className="page-layer">
           <header className="site-header">

@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { Metadata } from "next";
+import { ArrowRight } from "lucide-react";
 import { getArchiveProjects, isProjectPinned } from "@/lib/projects";
 import { TerminalWindow } from "../components/AsciiWindows";
 
@@ -26,7 +27,8 @@ export default function ProjectsIndexPage() {
             <li key={project.id} className={pinned ? "project-row--featured" : undefined}>
               <Link
                 href={`/projects/${project.id}`}
-                className="project-row hud-frame"
+                className="project-row"
+                aria-labelledby={`title-${project.id}`}
               >
                 <div className="project-row__media">
                   <Image
@@ -34,12 +36,16 @@ export default function ProjectsIndexPage() {
                     alt=""
                     fill
                     className="img-cover"
-                    sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 25vw"
+                    sizes={pinned
+                      ? "(max-width: 767px) 100vw, (max-width: 1152px) 50vw, 532px"
+                      : "(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 346px"}
                   />
                 </div>
                 <div className="project-row__body">
-                  {pinned && <span className="project-row__marker">Featured</span>}
-                  <h2 className="project-row__title">{project.title}</h2>
+                  <h2 className="project-row__title" id={`title-${project.id}`}>
+                    {project.title}
+                    <ArrowRight aria-hidden />
+                  </h2>
                   <p className="project-row__desc">{project.description}</p>
                   <ul className="tag-list">
                     {project.tags.map((tag) => (
@@ -48,7 +54,6 @@ export default function ProjectsIndexPage() {
                       </li>
                     ))}
                   </ul>
-                  <span className="text-link">View project →</span>
                 </div>
               </Link>
             </li>

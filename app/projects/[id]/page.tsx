@@ -81,23 +81,18 @@ export default async function ProjectDetailPage({ params }: Props) {
         All projects
       </Link>
 
-      <header className="detail__hero hud-frame">
-        <div className="detail__hero-media">
+      <h1 className="detail__title">{project.title}</h1>
+      <div className="detail__grid">
+        <div className="detail__hero-media hud-frame">
           <Image
             src={project.imageUrl}
             alt={project.imageAlt ?? ""}
             fill
             preload
-            className="img-cover"
-            sizes="(max-width: 1152px) 100vw, 1152px"
+            className="img-contain"
+            sizes="(max-width: 1023px) 100vw, 704px"
           />
         </div>
-        <div className="detail__hero-copy">
-          <h1 className="detail__title">{project.title}</h1>
-        </div>
-      </header>
-
-      <div className="detail__grid">
         <aside className="detail__data hud-panel">
           <WinBar />
           <div className="hud-panel__body">
@@ -126,16 +121,16 @@ export default async function ProjectDetailPage({ params }: Props) {
           </div>
           {youtubeId ? (
             <div className="detail__demo">
-              <p className="eyebrow detail__demo-label">DEMO</p>
+              <h2 className="detail__demo-label">Demo</h2>
               <div className="detail__demo-frame hud-frame">
-            <iframe
-              src={`https://www.youtube-nocookie.com/embed/${youtubeId}`}
-              title={`${project.title} demo`}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              allowFullScreen
-              loading="lazy"
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
+                <iframe
+                  src={`https://www.youtube-nocookie.com/embed/${youtubeId}`}
+                  title={`${project.title} demo`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
               </div>
             </div>
           ) : null}
@@ -145,7 +140,7 @@ export default async function ProjectDetailPage({ params }: Props) {
       <nav className="pager" aria-label="Adjacent projects">
         {prev ? (
           <Link href={`/projects/${prev.id}`} className="pager__link">
-            <span className="eyebrow">Prev</span>
+            <span className="eyebrow">← Previous</span>
             <span className="pager__title">{prev.title}</span>
           </Link>
         ) : null}
@@ -154,7 +149,7 @@ export default async function ProjectDetailPage({ params }: Props) {
             href={`/projects/${next.id}`}
             className="pager__link pager__link--next"
           >
-            <span className="eyebrow">Next</span>
+            <span className="eyebrow">Next →</span>
             <span className="pager__title">{next.title}</span>
           </Link>
         ) : null}

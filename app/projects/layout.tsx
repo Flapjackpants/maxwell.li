@@ -7,8 +7,8 @@ export default function ProjectsLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <div className="page-root site-root">
-      <PortfolioBackground />
+    <div className="page-root site-root portfolio-root">
+      <PortfolioBackground plain />
       <div className="page-layer">
         <header className="site-header">
           <div className="site-header__inner">
@@ -17,7 +17,7 @@ export default function ProjectsLayout({
             </Link>
           </div>
         </header>
-        <div className="site-main site-main--poster">{children}</div>
+        <main className="site-main projects-main">{children}</main>
       </div>
     </div>
   );
