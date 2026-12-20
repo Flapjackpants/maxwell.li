@@ -1,8 +1,7 @@
 /*
  * Portfolio design system — home (/) and /projects.
- * Tokens live in app/globals.css (:root). No raw colors or lengths here:
+ * Tokens live in app/globals.css. No raw colors or lengths here:
  * everything reads a token. Exceptions: 1px hairlines and media-query widths.
- * Dark phosphor and ultraviolet system with a single chartreuse accent.
  */
 
 /* ─── Shell + base type ─────────────────────────────────────────────────── */
@@ -141,7 +140,7 @@
   inset-inline: 0;
   bottom: 100%;
   height: 100dvh;
-  background-color: var(--n-950);
+  background-color: inherit;
 }
 
 .site-header::after {
@@ -191,11 +190,6 @@
   color: var(--accent);
 }
 
-.site-nav a[aria-current] {
-  background: var(--accent);
-  color: var(--n-950);
-}
-
 .site-nav {
   min-width: 0;
   overflow-x: auto;
@@ -210,10 +204,6 @@
   display: flex;
   align-items: center;
   gap: var(--s-4);
-}
-
-.site-nav a {
-  padding-inline: var(--s-1);
 }
 
 /* Anchored sections clear the sticky header. */
@@ -374,6 +364,50 @@ a:hover .text-link,
   color: var(--accent-strong);
 }
 
+/* ─── Home: type and surfaces ────────────────────────────────────────────── */
+.home-root,
+.home-root .portfolio-bg,
+.home-root .site-header {
+  background-color: var(--home-bg);
+}
+
+.home-root::after,
+.home-root .site-header::after { content: none; }
+.home-root .hud-panel { box-shadow: var(--win-raised); }
+.home-root .hud-panel__body { background-color: var(--n-900); }
+
+.home-root :is(h1, h2, h3) {
+  color: var(--foreground);
+  letter-spacing: var(--tracking-title);
+  text-shadow: none;
+}
+
+.home-root :is(h2, h3) { text-wrap: balance; }
+
+.home-root :is(.site-brand, .site-nav a, .eyebrow, .btn, .tag, .text-link),
+.home-root :is(.win-tip, .deck__list button, .deck__counter, .rail__label) {
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.home-root :is(.site-brand, .site-nav a, .btn) { font-weight: var(--fw-medium); }
+.home-root .btn { padding-inline: var(--s-4); }
+.home-root .tag { color: var(--n-400); }
+.home-root .site-brand { color: var(--foreground); }
+.home-root .site-brand:hover { color: var(--accent); }
+
+.site-nav a[aria-current] {
+  color: var(--accent);
+  box-shadow: inset 0 calc(-1 * var(--focus-width)) var(--accent);
+}
+
+@media (max-width: 479px) {
+  .site-nav ul { gap: var(--s-3); }
+  .home-root .hud-panel__body { padding: var(--s-4); }
+}
+
 /* ─── Section pattern ───────────────────────────────────────────────────── */
 .section {
   border-top: 1px solid var(--line);
@@ -404,7 +438,7 @@ a:hover .text-link,
   margin-bottom: var(--s-12);
 }
 
-.section__title {
+.home-root .section__title {
   font-size: var(--fs-section);
   margin-top: var(--s-2);
 }
@@ -424,11 +458,11 @@ a:hover .text-link,
   }
 
   .section__head > :first-child {
-    grid-column: 1 / 6;
+    grid-column: 1 / 8;
   }
 
   .section__intro {
-    grid-column: 6 / 13;
+    grid-column: 8 / 13;
     align-self: end;
     padding-left: var(--s-8);
   }
@@ -445,31 +479,24 @@ a:hover .text-link,
   overflow: hidden;
 }
 
-.hero__inner {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-}
+.hero__inner { position: relative; }
 
-.hero__name {
+.home-root .hero__name {
   position: relative;
   z-index: 4;
   width: 100%;
-  margin: 0;
   font-size: var(--fs-hero-name);
-  line-height: 0.9;
+  line-height: 1;
   text-align: center;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
-.site-root .hero__name { font-family: var(--font-hud); }
 .hero__name-rest { visibility: hidden; }
-.hero__caret { display: inline-block; width: 0.35em; height: 0.6em; margin-inline: 0.05em; background: var(--accent); animation: hero-caret 1s steps(1) infinite; }
+.hero__caret { display: inline-block; width: 0.08em; height: 0.72em; margin-left: 0.08em; background: var(--accent); animation: hero-caret 1s steps(1) infinite; }
 @keyframes hero-caret { 50% { opacity: 0; } }
 
-.hero__stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-12); }
-.hero__specimen { position: relative; width: 100%; aspect-ratio: 1; margin-inline: auto; order: 0; }
+.hero__stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
+.hero__specimen { position: relative; width: min(100%, var(--prose-max)); aspect-ratio: 1; margin-inline: auto; }
 .hero__sun { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; }
 .hero__specimen .wire-cage { position: absolute; left: 6%; bottom: 4%; width: 66%; }
 .hero__left { display: contents; }
@@ -510,17 +537,17 @@ a:hover .text-link,
   inset: 0;
 }
 
-.hero__lede {
-  margin-top: var(--s-6);
+.home-root .hero__lede {
+  margin-top: var(--s-3);
   max-width: var(--prose-max);
-  color: var(--n-200);
+  text-wrap: pretty;
 }
 
 .hero__cta {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-3);
-  margin-top: var(--s-8);
+  margin-top: var(--s-6);
 }
 
 .hero__cue {
@@ -546,24 +573,17 @@ a:hover .text-link,
 }
 
 @media (min-width: 768px) and (max-width: 1023px) {
-  .hero__stage { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--s-6); }
+  .hero__stage { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
   .hero__name { grid-column: 1 / -1; }
   .hero__copy { grid-column: 1; grid-row: 2; }
   .hero__specimen { grid-column: 2; grid-row: 2; }
 }
 
 @media (min-width: 1024px) {
-  /* One fluid unit sizes name and bio together, so the picture scales with them. */
-  .hero__inner { --hu: min(0.86vw, 1.6dvh); --fs-hero-name: calc(var(--hu) * 12); }
-  .hero__copy { --fs-hud: max(1.125rem, calc(var(--hu) * 1.6)); font-size: max(1rem, calc(var(--hu) * 1.9)); }
-  .hero__name { margin-bottom: var(--s-4); text-align: left; }
-  /* Name sets the left column width; the square picture sits beside it. */
-  .hero__stage { grid-template-columns: max-content auto; justify-content: center; gap: var(--s-6); }
+  .hero__stage { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: var(--s-12); }
   .hero__left { display: block; }
-  .hero__copy { width: 0; min-width: 100%; }
-  .hero__copy .hero__lede { max-width: none; }
-  /* Grid sizes columns before rows, so an auto-width square collapses to 0; size it with the shared unit instead. */
-  .hero__specimen { width: calc(var(--hu) * 40); align-self: center; }
+  .home-root .hero__name { margin-bottom: var(--s-6); text-align: left; }
+  .hero__copy { font-size: var(--fs-hero-body); }
   .hero__specimen .wire-cage { width: 58%; }
   .hero__portrait { max-height: none; }
   .hero__cue { display: inline-flex; }
@@ -726,20 +746,18 @@ a:hover .text-link,
 }
 
 .about-stage__index {
-  font-family: var(--font-hud);
   font-size: var(--index-size);
-  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
   line-height: 1;
-  letter-spacing: var(--track-mono);
-  color: var(--accent);
+  color: var(--n-400);
 }
 
-.about-stage__title {
+.home-root .about-stage__title {
   margin-top: var(--s-4);
   font-size: var(--fs-xl);
 }
 
-.about-stage__body {
+.home-root .about-stage__body {
   margin-top: var(--s-4);
   max-width: var(--prose-max);
   color: var(--n-200);
@@ -893,7 +911,7 @@ a:hover .text-link,
   gap: var(--s-6);
 }
 
-.cv-row__lede {
+.home-root .cv-row__lede {
   margin-top: var(--s-3);
   max-width: var(--prose-max);
   color: var(--n-400);
@@ -916,15 +934,7 @@ a:hover .text-link,
 .site-footer {
   position: relative;
   padding-top: var(--s-12);
-}
-
-.site-footer::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  width: 100%;
-  height: var(--focus-width);
-  background: linear-gradient(to right, var(--spectrum-stops));
+  border-top: 1px solid var(--line);
 }
 
 .site-footer__row {
@@ -933,7 +943,7 @@ a:hover .text-link,
   gap: var(--s-6);
 }
 
-.site-footer__copy {
+.home-root .site-footer__copy {
   margin-top: var(--s-2);
   color: var(--n-200);
 }
@@ -965,12 +975,10 @@ a:hover .text-link,
   height: var(--s-8);
 }
 
-.site-footer__legal {
+.home-root .site-footer__legal {
   display: inline-block;
   margin-block: var(--s-12) var(--s-4);
-  padding: var(--s-1) var(--s-2);
-  background: var(--surface);
-  color: var(--n-50);
+  color: var(--n-400);
 }
 
 @media (min-width: 768px) {
@@ -1008,7 +1016,7 @@ a:hover .text-link,
 
 .rail__fill {
   height: 100%;
-  background: linear-gradient(to bottom, var(--spectrum-stops));
+  background: var(--accent);
   transform-origin: top;
 }
 

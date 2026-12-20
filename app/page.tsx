@@ -37,8 +37,8 @@ export default function Home() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="page-root site-root">
-        <PortfolioBackground />
+      <div className="page-root site-root home-root">
+        <PortfolioBackground plain />
         <div className="page-layer">
           <header className="site-header">
             <div className="site-header__inner">
@@ -70,7 +70,7 @@ export default function Home() {
 
           <main>
             <section id="bio" className="hero">
-              <div className="section__inner section__inner--poster">
+              <div className="section__inner">
                 <motion.div {...fadeUp}>
                   <HeroScene
                     imageUrl={PROFILE_IMAGE_URL}
@@ -119,7 +119,6 @@ export default function Home() {
                 ))}
               </div>
             </section>
-
 
             <section id="projects" className="section">
               <div className="section__inner section__inner--poster">
