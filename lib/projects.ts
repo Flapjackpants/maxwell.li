@@ -5,11 +5,13 @@ export type Project = {
   /** Rich copy for `/projects/[id]` */
   detail: string;
   imageUrl: string;
-  githubUrl: string;
+  imageAlt?: string;
+  /** Only show a repository link when the source is public. */
+  githubUrl?: string;
   tags: readonly string[];
   /** YouTube watch / youtu.be / embed URL — rendered as an iframe on the detail page when set */
   demoYoutubeUrl?: string;
-  /** Live deployment or download page — shown as a second CTA when set */
+  /** Live deployment or download page */
   liveUrl?: string;
 };
 
@@ -37,6 +39,7 @@ export function getYoutubeVideoId(url: string): string | null {
 
 const GH = "https://github.com/Flapjackpants";
 
+/** Original collection rendered directly by the retro homepage. */
 export const PROJECTS = [
   {
     id: "shippy",
@@ -344,10 +347,27 @@ export const PROJECTS = [
   },
 ] as const satisfies readonly Project[];
 
-export type ProjectId = (typeof PROJECTS)[number]["id"];
+const portfolioProjects = [
+  {
+    id: "stitch",
+    title: "Stitch",
+    description:
+      "Stitch lets IT record a task once, then guides employees through it on their own Macs by highlighting each button as they go.",
+    detail:
+      "We built Stitch at the Local AI Hackathon to walk people through tasks like enrolling a work Mac in device management. Before clicking Install, you can ask Stitch whether IT will be able to read your files. It answers using your company’s docs and links to the relevant policy.\n\nI built the lesson recorder. Someone on the IT team clicks through a task once, and the recorder uses the macOS Accessibility API to save each control’s label and role. That lets Stitch find the same button on another Mac, even if the window has moved.\n\nI also built the first version of Stitch HQ, where IT can publish a rollout and see who’s finished it. I used Git to sync lessons and progress reports between HQ and the Macs running Stitch.",
+    imageUrl: "/stitch.png",
+    imageAlt: "Stitch highlights Install in System Settings and explains what IT can see after enrollment.",
+    liveUrl: "https://get-stitch.vercel.app/",
+    tags: ["Swift", "SwiftUI", "macOS Accessibility", "Git"],
+  },
+  ...PROJECTS,
+] as const satisfies readonly Project[];
+
+export type ProjectId = (typeof portfolioProjects)[number]["id"];
 
 export const PINNED_PROJECT_IDS = [
   "marko",
+  "stitch",
   "mavuno",
   "hvtp",
   "medexplain",
@@ -359,11 +379,11 @@ export const PINNED_PROJECT_IDS = [
 ] as const satisfies readonly ProjectId[];
 
 export function getProjectById(id: string): Project | undefined {
-  return PROJECTS.find((p) => p.id === id);
+  return portfolioProjects.find((p) => p.id === id);
 }
 
 export function getAllProjectIds(): string[] {
-  return PROJECTS.map((p) => p.id);
+  return portfolioProjects.map((p) => p.id);
 }
 
 export function isProjectPinned(id: string): boolean {
@@ -374,10 +394,8 @@ export function getPinnedProjects(): Project[] {
   return PINNED_PROJECT_IDS.map((id) => getProjectById(id)!);
 }
 
-/** Pinned first (pin order), then unpinned in chronological PROJECTS order. */
+/** Pinned first (pin order), then unpinned in chronological order. */
 export function getArchiveProjects(): Project[] {
-  const pinned = getPinnedProjects();
-  const pinnedIds = new Set<string>(PINNED_PROJECT_IDS);
-  const unpinned = PROJECTS.filter((p) => !pinnedIds.has(p.id));
-  return [...pinned, ...unpinned];
+  const unpinned = portfolioProjects.filter((p) => !isProjectPinned(p.id));
+  return [...getPinnedProjects(), ...unpinned];
 }

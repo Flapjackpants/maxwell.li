@@ -5,9 +5,9 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink, Github } from "lucide-react";
 import {
   getAllProjectIds,
+  getArchiveProjects,
   getProjectById,
   getYoutubeVideoId,
-  PROJECTS,
 } from "@/lib/projects";
 import { WinBar } from "../../components/VaporArt";
 import { TerminalWindow } from "../../components/AsciiWindows";
@@ -63,12 +63,13 @@ function LiveLink({
 
 export default async function ProjectDetailPage({ params }: Props) {
   const { id } = await params;
-  const project = getProjectById(id);
-  if (!project) notFound();
+  const projects = getArchiveProjects();
+  const idx = projects.findIndex((project) => project.id === id);
+  if (idx === -1) notFound();
 
-  const idx = PROJECTS.findIndex((p) => p.id === id);
-  const prev = idx > 0 ? PROJECTS[idx - 1] : null;
-  const next = idx < PROJECTS.length - 1 ? PROJECTS[idx + 1] : null;
+  const project = projects[idx];
+  const prev = projects[idx - 1];
+  const next = projects[idx + 1];
   const youtubeId = project.demoYoutubeUrl
     ? getYoutubeVideoId(project.demoYoutubeUrl)
     : null;
@@ -84,7 +85,7 @@ export default async function ProjectDetailPage({ params }: Props) {
         <div className="detail__hero-media">
           <Image
             src={project.imageUrl}
-            alt=""
+            alt={project.imageAlt ?? ""}
             fill
             preload
             className="img-cover"
@@ -106,10 +107,12 @@ export default async function ProjectDetailPage({ params }: Props) {
               ))}
             </ul>
             <div className="detail__actions">
-              <a href={project.githubUrl} target="_blank" rel="noopener noreferrer" className="btn btn--ghost">
-                <Github aria-hidden />
-                Repository
-              </a>
+              {project.githubUrl && (
+                <a href={project.githubUrl} target="_blank" rel="noopener noreferrer" className="btn btn--ghost">
+                  <Github aria-hidden />
+                  Repository
+                </a>
+              )}
               {project.liveUrl ? <LiveLink href={project.liveUrl} className="btn btn--ghost" /> : null}
             </div>
             <TerminalWindow src={project.imageUrl} className="detail__readout" />
