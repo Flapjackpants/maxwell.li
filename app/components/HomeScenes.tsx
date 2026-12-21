@@ -12,10 +12,10 @@ import Image from "next/image";
 import { textSizeForProgress } from "@/lib/ascii";
 import type { HomeAboutBlock } from "@/lib/home-content";
 import { AsciiCanvas } from "./AsciiCanvas";
+import { DESKTOP_QUERY, DesktopWindow } from "./DesktopWindow";
+import { PhotoViewer, type ViewerPhoto } from "./PhotoViewer";
 import { SunMountain, WinBar, WireCage } from "./VaporArt";
-import { ScrollScene, useScrubEnabled } from "./ScrollScene";
-
-const pad = (n: number) => String(n).padStart(2, "0");
+import { ScrollScene, useMediaQuery, useScrubEnabled } from "./ScrollScene";
 
 /* ─── Hero: large portrait that drifts while the copy lifts away ────────── */
 export function HeroScene({
@@ -46,10 +46,12 @@ export function HeroScene({
       <div className="hero__stage">
         <div className="hero__left">
           {title}
-          <motion.div className="hero__copy hud-panel" style={{ y: copyY, opacity: copyOpacity }}>
-            <WinBar title="BIO.TXT" />
-            <div className="hud-panel__body">{children}</div>
-          </motion.div>
+          <DesktopWindow className="hero__copy">
+            <motion.div className="hud-panel" style={{ y: copyY, opacity: copyOpacity }}>
+              <WinBar />
+              <div className="hud-panel__body">{children}</div>
+            </motion.div>
+          </DesktopWindow>
         </div>
         <div className="hero__specimen">
           <SunMountain className="hero__sun" />
@@ -84,6 +86,8 @@ function MosaicCell({
   rowLength,
   progress,
   ascii,
+  expanded,
+  onMaximize,
 }: {
   src: string;
   caption: string;
@@ -93,9 +97,17 @@ function MosaicCell({
   rowLength: number;
   progress: MotionValue<number>;
   ascii: boolean;
+  expanded: boolean;
+  onMaximize?: (photo: ViewerPhoto) => void;
 }) {
   const cellRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+
+  function maximize() {
+    if (!cellRef.current) return;
+    setOpen(false);
+    onMaximize?.({ src, caption, source: cellRef.current });
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -125,38 +137,36 @@ function MosaicCell({
   ]);
 
   return (
-    <motion.div
-      ref={cellRef}
-      className={open ? "mosaic__cell mosaic__cell--open" : "mosaic__cell"}
-      style={{ rotateX, rotateZ, x, y }}
-    >
-      <div className="hud-panel mosaic__window">
-        <WinBar />
-        <div className="mosaic__frame">
-          <div className="mosaic__img">
-            <Image
-              src={src}
-              alt=""
-              fill
-              className="img-cover"
-              sizes="(max-width: 768px) 50vw, 33vw"
+    <DesktopWindow className={open ? "mosaic__cell mosaic__cell--open" : "mosaic__cell"}>
+      <motion.div className="mosaic__plate" style={{ rotateX, rotateZ, x, y }}>
+        <div ref={cellRef} className="hud-panel mosaic__window" style={{ opacity: expanded ? 0 : 1 }}>
+          <WinBar caption={caption} onMaximize={onMaximize && maximize} />
+          <div className="mosaic__frame">
+            <div className="mosaic__img">
+              <Image
+                src={src}
+                alt=""
+                fill
+                className="img-cover"
+                sizes="(max-width: 768px) 50vw, 33vw"
+              />
+            </div>
+            {ascii && (
+              <motion.div className="mosaic__ascii" style={{ opacity: asciiOpacity }}>
+                <AsciiCanvas src={src} textSize={textSize} />
+              </motion.div>
+            )}
+            <button
+              type="button"
+              className="mosaic__hit"
+              aria-label={caption}
+              onClick={() => setOpen((value) => !value)}
             />
           </div>
-          {ascii && (
-            <motion.div className="mosaic__ascii" style={{ opacity: asciiOpacity }}>
-              <AsciiCanvas src={src} textSize={textSize} />
-            </motion.div>
-          )}
+          <span className="win-tip" aria-hidden="true">{caption}</span>
         </div>
-      </div>
-      <button
-        type="button"
-        className="mosaic__hit"
-        aria-label={caption}
-        onClick={() => setOpen((value) => !value)}
-      />
-      <span className="win-tip" aria-hidden="true">{caption}</span>
-    </motion.div>
+      </motion.div>
+    </DesktopWindow>
   );
 }
 
@@ -171,6 +181,8 @@ function AboutStage({
 }) {
   const reverse = index % 2 === 1;
   const enabled = useScrubEnabled();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const [photo, setPhoto] = useState<ViewerPhoto | null>(null);
   const copyOpacity = useTransform(progress, COPY_RANGE, [0, 1]);
   const copyX = useTransform(
     progress,
@@ -181,8 +193,11 @@ function AboutStage({
     block.imageRows.slice(0, r).reduce((n, row) => n + row.length, 0),
   );
 
+  if (!desktop && photo) setPhoto(null);
+
   return (
     <div
+      data-window-area
       className={
         reverse ? "about-stage about-stage--reverse grid-12" : "about-stage grid-12"
       }
@@ -201,24 +216,23 @@ function AboutStage({
                 rowLength={row.length}
                 progress={progress}
                 ascii={enabled}
+                expanded={photo?.src === src}
+                onMaximize={desktop ? setPhoto : undefined}
               />
             ))}
           </div>
         ))}
       </div>
-      <motion.div
-        className="about-stage__copy"
-        style={{ opacity: copyOpacity, x: copyX }}
-      >
-        <div className="hud-panel">
-          <WinBar title={`ABOUT_0${index + 1}.TXT`} />
+      <DesktopWindow className="about-stage__copy">
+        <motion.div className="hud-panel" style={{ opacity: copyOpacity, x: copyX }}>
+          <WinBar />
           <div className="hud-panel__body">
-            <p className="about-stage__index" aria-hidden>{pad(index + 1)}</p>
             <h3 className="about-stage__title">{block.title}</h3>
             <p className="about-stage__body">{block.body}</p>
           </div>
-        </div>
-      </motion.div>
+        </motion.div>
+      </DesktopWindow>
+      {photo && <PhotoViewer photo={photo} onDismiss={() => setPhoto(null)} />}
     </div>
   );
 }

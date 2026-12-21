@@ -14,6 +14,7 @@ import {
   PROFILE_IMAGE_URL,
 } from "@/lib/home-content";
 import { getPinnedProjects } from "@/lib/projects";
+import { DesktopWindow } from "./components/DesktopWindow";
 import { ProjectDeck } from "./components/ProjectDeck";
 import { AboutScene, HeroScene } from "./components/HomeScenes";
 import { PortfolioBackground } from "./components/PortfolioBackground";
@@ -37,8 +38,8 @@ export default function Home() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="page-root site-root">
-        <PortfolioBackground />
+      <div className="page-root site-root portfolio-root">
+        <PortfolioBackground plain />
         <div className="page-layer">
           <header className="site-header">
             <div className="site-header__inner">
@@ -69,14 +70,13 @@ export default function Home() {
           <SectionRail items={railLinks} active={activeSection} />
 
           <main>
-            <section id="bio" className="hero">
-              <div className="section__inner section__inner--poster">
+            <section id="bio" className="hero" data-window-area>
+              <div className="section__inner">
                 <motion.div {...fadeUp}>
                   <HeroScene
                     imageUrl={PROFILE_IMAGE_URL}
                     title={<TypedName text={homeHero.title} />}
                   >
-                    <p className="eyebrow">{homeHero.eyebrow}</p>
                     <p className="hero__lede">{homeHero.lede}</p>
                     <div className="hero__cta">
                       <a href="#cv" className="btn btn--primary">
@@ -105,14 +105,9 @@ export default function Home() {
 
             <section id="about" className="section">
               <div className="section__inner">
-                <motion.div {...fadeUp} className="section__head grid-12">
-                  <div>
-                    <p className="eyebrow">{homeAboutSection.eyebrow}</p>
-                    <h2 className="section__title">
-                      {homeAboutSection.heading}
-                    </h2>
-                  </div>
-                </motion.div>
+                <motion.h2 {...fadeUp} className="section__title">
+                  {homeAboutSection.eyebrow}
+                </motion.h2>
 
                 {homeAboutBlocks.map((block, index) => (
                   <AboutScene key={block.title} block={block} index={index} />
@@ -120,38 +115,35 @@ export default function Home() {
               </div>
             </section>
 
-
             <section id="projects" className="section">
               <div className="section__inner section__inner--poster">
-                <motion.div {...fadeUp} className="section__head grid-12">
-                  <h2 className="section__title">
+                <div className="featured-header">
+                  <motion.h2 {...fadeUp} className="section__title">
                     {homeProjectsIntro.heading}
-                  </h2>
-                  <p className="section__intro">{homeProjectsIntro.intro}</p>
-                </motion.div>
-
-                <ProjectDeck
-                  projects={pinnedProjects}
-                  seeAllLabel={homeProjectsIntro.listAllLabel}
-                />
+                  </motion.h2>
+                  <Link href="/projects" className="archive-link">
+                    {homeProjectsIntro.listAllLabel}
+                    <ArrowRight aria-hidden />
+                  </Link>
+                </div>
+                <ProjectDeck projects={pinnedProjects} />
               </div>
             </section>
 
-            <section id="cv" className="section">
+            <section id="cv" className="section" data-window-area>
               <div className="section__inner">
-                <motion.div {...fadeUp} className="hud-panel">
-                  <WinBar title="RESUME.PDF" />
-                  <div className="hud-panel__body cv-row">
-                    <div>
-                      <h2 className="cv-row__heading">{homeCv.heading}</h2>
-                      <p className="cv-row__lede">{homeCv.lede}</p>
+                <DesktopWindow>
+                  <motion.div {...fadeUp} className="hud-panel">
+                    <WinBar />
+                    <div className="hud-panel__body cv-row">
+                      <h2 className="cv-row__heading">Resume</h2>
+                      <a href={homeCv.pdfHref} className="btn btn--primary">
+                        <FileText aria-hidden />
+                        Download PDF
+                      </a>
                     </div>
-                    <a href={homeCv.pdfHref} className="btn btn--primary">
-                      <FileText aria-hidden />
-                      Download
-                    </a>
-                  </div>
-                </motion.div>
+                  </motion.div>
+                </DesktopWindow>
               </div>
             </section>
           </main>
@@ -160,10 +152,7 @@ export default function Home() {
             <div className="section__inner">
               <motion.div {...fadeUp}>
                 <div className="site-footer__row">
-                  <div>
-                    <p className="eyebrow">{homeFooter.connectLabel}</p>
-                    <p className="site-footer__copy">{homeFooter.copy}</p>
-                  </div>
+                  <h2 className="site-footer__heading">Get in touch</h2>
                   <ul className="site-footer__social">
                     <li>
                       <a
@@ -201,7 +190,7 @@ export default function Home() {
               </motion.div>
             </div>
             <div className="section__inner">
-              <p className="eyebrow site-footer__legal">© {new Date().getFullYear()} — All rights reserved</p>
+              <p className="site-footer__legal">© {new Date().getFullYear()} {homeHero.title}</p>
             </div>
           </footer>
 

@@ -10,19 +10,24 @@ import {
 
 const PIN_QUERY = "(min-width: 768px)";
 
-/** True once mounted on a viewport wide enough to pin, with motion allowed. */
-export function useScrubEnabled() {
-  const reduced = useReducedMotion();
-  const [wide, setWide] = useState(false);
+export function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(false);
 
   useEffect(() => {
-    const mq = window.matchMedia(PIN_QUERY);
-    const sync = () => setWide(mq.matches);
+    const mq = window.matchMedia(query);
+    const sync = () => setMatches(mq.matches);
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
-  }, []);
+  }, [query]);
 
+  return matches;
+}
+
+/** True once mounted on a viewport wide enough to pin, with motion allowed. */
+export function useScrubEnabled() {
+  const reduced = useReducedMotion();
+  const wide = useMediaQuery(PIN_QUERY);
   return wide && !reduced;
 }
 

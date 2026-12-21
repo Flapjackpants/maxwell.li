@@ -1,17 +1,54 @@
 import type { ReactNode } from "react";
-import { Minus, Square, X } from "lucide-react";
+import { Copy, Minus, Square, X } from "lucide-react";
 
 const panelRidge = "M0 266 105 210 160 230 285 135 340 200 400 240V280H0Z";
 const panelBars = [140, 156, 174, 194].map((y, i) => ({ y, h: 3 + i * 4 }));
 
-export function WinBar({ title }: { title?: string }) {
+function WinButton({
+  label,
+  onClick,
+  photo,
+  children,
+}: {
+  label: string;
+  onClick?: () => void;
+  photo?: string;
+  children: ReactNode;
+}) {
+  if (!onClick) return <span className="win-btn" aria-hidden="true">{children}</span>;
   return (
-    <span className="hud-panel__bar" aria-hidden="true">
-      <span className="hud-panel__title">{title}</span>
+    <button
+      type="button"
+      className="win-btn"
+      aria-label={photo ? `${label} photo — ${photo}` : label}
+      aria-haspopup={photo ? "dialog" : undefined}
+      title={label}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function WinBar({
+  caption,
+  onMaximize,
+  onDismiss,
+}: {
+  caption?: string;
+  onMaximize?: () => void;
+  onDismiss?: () => void;
+}) {
+  return (
+    <span className="hud-panel__bar">
       <span className="win-controls">
-        <span className="win-btn"><Minus /></span>
-        <span className="win-btn"><Square /></span>
-        <span className="win-btn"><X /></span>
+        <WinButton label="Minimize" onClick={onDismiss}><Minus /></WinButton>
+        {onDismiss ? (
+          <WinButton label="Restore" onClick={onDismiss}><Copy /></WinButton>
+        ) : (
+          <WinButton label="Maximize" photo={caption} onClick={onMaximize}><Square /></WinButton>
+        )}
+        <WinButton label="Close" onClick={onDismiss}><X /></WinButton>
       </span>
     </span>
   );

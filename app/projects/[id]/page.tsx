@@ -5,12 +5,10 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink, Github } from "lucide-react";
 import {
   getAllProjectIds,
+  getArchiveProjects,
   getProjectById,
   getYoutubeVideoId,
-  PROJECTS,
 } from "@/lib/projects";
-import { WinBar } from "../../components/VaporArt";
-import { TerminalWindow } from "../../components/AsciiWindows";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -63,12 +61,13 @@ function LiveLink({
 
 export default async function ProjectDetailPage({ params }: Props) {
   const { id } = await params;
-  const project = getProjectById(id);
-  if (!project) notFound();
+  const projects = getArchiveProjects();
+  const idx = projects.findIndex((project) => project.id === id);
+  if (idx === -1) notFound();
 
-  const idx = PROJECTS.findIndex((p) => p.id === id);
-  const prev = idx > 0 ? PROJECTS[idx - 1] : null;
-  const next = idx < PROJECTS.length - 1 ? PROJECTS[idx + 1] : null;
+  const project = projects[idx];
+  const prev = projects[idx - 1];
+  const next = projects[idx + 1];
   const youtubeId = project.demoYoutubeUrl
     ? getYoutubeVideoId(project.demoYoutubeUrl)
     : null;
@@ -80,40 +79,32 @@ export default async function ProjectDetailPage({ params }: Props) {
         All projects
       </Link>
 
-      <header className="detail__hero hud-frame">
-        <div className="detail__hero-media">
-          <Image
-            src={project.imageUrl}
-            alt=""
-            fill
-            preload
-            className="img-cover"
-            sizes="(max-width: 1152px) 100vw, 1152px"
-          />
-        </div>
-        <div className="detail__hero-copy">
-          <p className="eyebrow">CASE_STUDY // {project.id.toUpperCase()}</p>
-          <h1 className="detail__title">{project.title}</h1>
-        </div>
-      </header>
-
+      <h1 className="detail__title">{project.title}</h1>
       <div className="detail__grid">
-        <aside className="detail__data hud-panel">
-          <WinBar title={project.id.toUpperCase()} />
-          <div className="hud-panel__body">
-            <ul className="tag-list">
-              {project.tags.map((tag) => (
-                <li key={tag} className="tag">{tag}</li>
-              ))}
-            </ul>
-            <div className="detail__actions">
+        <aside className="detail__data">
+          <div className="detail__hero-media hud-frame">
+            <Image
+              src={project.imageUrl}
+              alt={project.imageAlt ?? ""}
+              fill
+              preload
+              className="img-contain"
+              sizes="(max-width: 1023px) 100vw, 520px"
+            />
+          </div>
+          <ul className="tag-list">
+            {project.tags.map((tag) => (
+              <li key={tag} className="tag">{tag}</li>
+            ))}
+          </ul>
+          <div className="detail__actions">
+            {project.githubUrl && (
               <a href={project.githubUrl} target="_blank" rel="noopener noreferrer" className="btn btn--ghost">
                 <Github aria-hidden />
                 Repository
               </a>
-              {project.liveUrl ? <LiveLink href={project.liveUrl} className="btn btn--ghost" /> : null}
-            </div>
-            <TerminalWindow src={project.imageUrl} className="detail__readout" />
+            )}
+            {project.liveUrl ? <LiveLink href={project.liveUrl} className="btn btn--ghost" /> : null}
           </div>
         </aside>
         <div className="detail__main">
@@ -124,16 +115,16 @@ export default async function ProjectDetailPage({ params }: Props) {
           </div>
           {youtubeId ? (
             <div className="detail__demo">
-              <p className="eyebrow detail__demo-label">DEMO</p>
+              <h2 className="detail__demo-label">Demo</h2>
               <div className="detail__demo-frame hud-frame">
-            <iframe
-              src={`https://www.youtube-nocookie.com/embed/${youtubeId}`}
-              title={`${project.title} demo`}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              allowFullScreen
-              loading="lazy"
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
+                <iframe
+                  src={`https://www.youtube-nocookie.com/embed/${youtubeId}`}
+                  title={`${project.title} demo`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
               </div>
             </div>
           ) : null}
@@ -143,7 +134,7 @@ export default async function ProjectDetailPage({ params }: Props) {
       <nav className="pager" aria-label="Adjacent projects">
         {prev ? (
           <Link href={`/projects/${prev.id}`} className="pager__link">
-            <span className="eyebrow">Prev</span>
+            <span className="eyebrow">← Previous</span>
             <span className="pager__title">{prev.title}</span>
           </Link>
         ) : null}
@@ -152,7 +143,7 @@ export default async function ProjectDetailPage({ params }: Props) {
             href={`/projects/${next.id}`}
             className="pager__link pager__link--next"
           >
-            <span className="eyebrow">Next</span>
+            <span className="eyebrow">Next →</span>
             <span className="pager__title">{next.title}</span>
           </Link>
         ) : null}
