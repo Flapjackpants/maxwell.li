@@ -180,14 +180,14 @@ export const PROJECTS = [
     id: "stacksquing",
     title: "stackSquing",
     description:
-      "Litematica material list tracker — a C++/ncurses terminal app and a Fabric mod that opens your list as an in-game book, with groups, supergroups, and partial fulfillment.",
+      "Fabric mod that opens your Litematica material list as an in-game book, with groups, supergroups, and partial fulfillment.",
     detail:
-      "stackSquing is a material list tracker for Minecraft builders who live in Litematica exports. Open a material_list_*.txt (or a folder and pick the newest), view missing, available, or still-needed counts in raw or chest/stack/item format, organize items into filter-based groups and supergroups, and mark lines fulfilled — in full or by partial amounts like 2s+3 — saved back to the file.\n\nIt comes in two forms that share the same commands and groups file. The terminal app reloads when Litematica writes a newer timestamped file, has an overview of every group, redraws on resize, and installs with a one-line script that builds with CMake and drops the binary in ~/.local/bin. The client-side Fabric mod for Minecraft 26.4 and 26.4.1 opens the list as a book and quill on a hotkey, and can sit beside chests, your inventory, crafting tables, and furnaces while you gather, with settings through Mod Menu.\n\nI wrote it because having an accounting calculator on the desk shouldn't be a requirement to play fucking Minecraft, and I wanted something fast that stays next to the game — and now inside it.",
+      "stackSquing is a material list tracker for Minecraft builders who live in Litematica exports. Open a material_list_*.txt (or a folder and pick the newest), view missing, available, or still-needed counts in raw or chest/stack/item format, organize items into filter-based groups and supergroups, and mark lines fulfilled — in full or by partial amounts like 2s+3 — saved back to the file.\n\nThe client-side Fabric mod for Minecraft 26.4 and 26.4.1 opens the list as a book and quill on a hotkey, and can sit beside chests, your inventory, crafting tables, and furnaces while you gather, with settings through Mod Menu.\n\nI wrote it because having an accounting calculator on the desk shouldn't be a requirement to play fucking Minecraft, and I wanted something fast that stays inside the game.",
     imageUrl: "/stackSquing.png",
     imageAlt:
       "stackSquing's material list book open beside a chest in Minecraft, with items grouped under Spruce, Stone, and Lighting and gathered ones struck through",
     githubUrl: `${GH}/stackSquing`,
-    tags: ["C++", "CMake", "ncurses", "Java", "Fabric API", "ModMenu"],
+    tags: ["Java", "Fabric API", "ModMenu"],
   },
   {
     id: "enchantping",
