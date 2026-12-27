@@ -208,7 +208,7 @@ export const PROJECTS = [
     detail:
       "Historical Textures indexes assets documented on minecraft.wiki and bundles them so you can restore older looks and sounds without hunting packs by hand. In Mod Menu you pick a target, choose a historical variant, and Apply & Reload writes a dynamic overlay resource pack.\n\nA build-time wiki-indexer crawls MediaWiki pages and downloads catalog assets into the mod JAR. At runtime HistoricalCatalog, ModConfig, and OverlayPackManager keep selections offline-safe after the first build.\n\nTargeted at Minecraft 26.4 and 26.4.1 with Fabric Loader and Fabric API — a deliberate nostalgia tool for old school chuddies 😣.",
     imageUrl: "/historicalTextures.png",
-    imageAlt: "Minecraft 26.4.1 with textures from Alpha 1.1.2: a cobblestone-roofed oak house on bright green grass, with farm animals, a wheat field and a pond.",
+    imageAlt: "One Minecraft manor at sunset, cut into four slices that show its textures in Alpha 1.1.2, Beta 1.7.3, 1.13.2 and 26.4.",
     githubUrl: `${GH}/Historical-Textures`,
     tags: ["Java", "Fabric API", "ModMenu"],
   },
