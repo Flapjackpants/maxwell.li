@@ -84,6 +84,7 @@ export const PROJECTS = [
     detail:
       "CineFile reads a Flashback replay zip and writes an editor state full of cinematic camera keyframes, so a replay becomes a ready-to-render cinematic without hand-placing every shot. You set a target length, clip length, and camera style (or let it pick one automatically), and it fills the timeline with shots and optional timelapse gaps.\n\nClip selection blends heuristics with a locally hosted Laya MLX model and optional DeepSeek review of rendered preview frames, under a configurable per-run spend cap. Each clip tries several camera variants and keeps the best-framed one, and when the replay carries chunk caches, shots that clip through blocks or lose sight of the player are scored down. Existing editor states are merged rather than replaced, with backups.\n\nThe interface is a Textual TUI with a vim-like JSON settings editor, the same pattern I used in CarpetBomber.",
     imageUrl: "/cinefile.png",
+    imageAlt: "CineFile in Flashback's Minecraft replay editor: Auto Create, Cut, and Delete All in the menu bar, a player walking under cherry trees at sunset, and generated camera keyframes and cuts on the timeline.",
     githubUrl: `${GH}/CineFile`,
     tags: ["Python", "Textual", "MLX", "DeepSeek"],
   },
