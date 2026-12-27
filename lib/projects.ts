@@ -80,13 +80,13 @@ export const PROJECTS = [
     id: "cinefile",
     title: "CineFile",
     description:
-      "Python TUI that auto-generates Flashback cinematic camera keyframes from Minecraft replays, with AI-scored clip selection.",
+      "Fabric mod that picks cinematic camera shots from a Flashback replay and adds them to the timeline, with optional AI shot selection.",
     detail:
-      "CineFile reads a Flashback replay zip and writes an editor state full of cinematic camera keyframes, so a replay becomes a ready-to-render cinematic without hand-placing every shot. You set a target length, clip length, and camera style (or let it pick one automatically), and it fills the timeline with shots and optional timelapse gaps.\n\nClip selection blends heuristics with a locally hosted Laya MLX model and optional DeepSeek review of rendered preview frames, under a configurable per-run spend cap. Each clip tries several camera variants and keeps the best-framed one, and when the replay carries chunk caches, shots that clip through blocks or lose sight of the player are scored down. Existing editor states are merged rather than replaced, with backups.\n\nThe interface is a Textual TUI with a vim-like JSON settings editor, the same pattern I used in CarpetBomber.",
+      "CineFile is a client-side Fabric mod for Minecraft 26.4 and 26.4.1 that turns a Flashback replay into a cinematic without hand-placing every shot. Click Auto Create in the replay editor, set a budget, and clips appear on the timeline as they pass its checks. You choose the clip length, total duration, and camera style, or let it pick a style automatically.\n\nEach camera path is checked in the replay world at that moment. CineFile drops shots that pass through blocks, lose sight of the player, or run across a teleport. It tries several candidates per clip, using heuristics alone or an OpenAI-compatible model (DeepSeek by default) with a spending limit for each run. Existing tracks are kept, and each clip can be undone on its own.\n\nIt also adds true cuts to Flashback, which skip part of a replay along with its sounds. Everything is configured through Mod Menu.",
     imageUrl: "/cinefile.png",
     imageAlt: "CineFile in Flashback's Minecraft replay editor: Auto Create, Cut, and Delete All in the menu bar, a player walking under cherry trees at sunset, and generated camera keyframes and cuts on the timeline.",
     githubUrl: `${GH}/CineFile`,
-    tags: ["Python", "Textual", "MLX", "DeepSeek"],
+    tags: ["Java", "Fabric API", "Flashback", "ModMenu", "DeepSeek"],
   },
   {
     id: "mavuno",
