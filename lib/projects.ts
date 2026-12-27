@@ -191,6 +191,17 @@ export const PROJECTS = [
     tags: ["Java", "Fabric API", "ModMenu"],
   },
   {
+    id: "butterfly",
+    title: "ButterFly",
+    description:
+      "Litematica animation mod that turns each subregion of a schematic into a frame and loops it as a moving build in your world.",
+    detail:
+      "ButterFly is a client-side Fabric mod for Minecraft 26.3 and 26.4.x that adds an Add Animation mode to Litematica. Save each frame as a subregion of one schematic, preview the loop as a ghost, and place it with the same hotkey as a normal paste.\n\nEach animation has its own speed from 1 to 120 FPS, frame stepping, position, rotation, and visibility. Only the rendered terrain changes: real blocks, collisions, and the server stay untouched. It can also hide the real blocks behind a frame and estimate the light that would reach the space they leave. It works with Sodium and Iris.",
+    imageUrl: "/butterfly.gif",
+    imageAlt: "A giant monarch butterfly built from Minecraft blocks flapping its wings above a layer of clouds.",
+    tags: ["Java", "Fabric API", "Litematica", "MaLiLib"],
+  },
+  {
     id: "enchantping",
     title: "enchantPing",
     description:
