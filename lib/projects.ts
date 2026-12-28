@@ -42,6 +42,18 @@ const GH = "https://github.com/Flapjackpants";
 /** Original collection rendered directly by the retro homepage. */
 export const PROJECTS = [
   {
+    id: "ppn",
+    title: "Prairie PvP Network",
+    description:
+      "Fabric server mods for PPN, the community Minecraft server I maintain with over 100 active users. Ported to Minecraft 26.4.1 in December 2026.",
+    detail:
+      "I'm the maintainer of the Prairie PvP Network (PPN), a community Minecraft server with over 100 active users. Four of its mods live in this project: Order Up, a cooking game where teams fill customer orders wave after wave; a Slenderman map with pages, generators, and exits; race checkpoints with zombie spawners; and WARDENSTORM, a giant warden boss. They run only on the server, so players join with a normal client.\n\nIn December 2026 I recovered readable source from the released 26.1.2 jars, moved all four mods to Minecraft 26.4.1, and fixed bugs that were already in the released versions. Several came from what Minecraft saves and reloads: order labels and customers left behind in an unloaded kitchen, boss helpers that outlived a restart, and spawners that made extra zombies before the saved ones had loaded.\n\nI also built a test kit that starts a real server on a copy of the PPN world. Simulated players join through the server's own player list and play through the games, then a second run checks what a restart left behind. A scripted Minecraft client can also join and take screenshots.",
+    imageUrl: "/ppn.png",
+    imageAlt:
+      "First-person view of the Order Up kitchen in Minecraft, with grills, a blender, and a prep table under floating labels, and the text \"Wave 1 - 3 customers\" above the hotbar.",
+    tags: ["Java", "Fabric API", "Mixin", "Gradle"],
+  },
+  {
     id: "wseed",
     title: "wSeed",
     description:
