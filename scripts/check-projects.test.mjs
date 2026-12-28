@@ -19,7 +19,7 @@ test("the archive includes every project route once and starts with the homepage
   assert.deepEqual(archive.slice(0, pinned.length), pinned);
   for (const project of archive) {
     assert.equal(getProjectById(project.id), project);
-    assert.ok(project.githubUrl || project.liveUrl, project.id);
+    assert.ok(existsSync(new URL(`../public${project.imageUrl}`, import.meta.url)), project.id);
   }
 });
 
