@@ -42,6 +42,19 @@ const GH = "https://github.com/Flapjackpants";
 /** Original collection rendered directly by the retro homepage. */
 export const PROJECTS = [
   {
+    id: "rightnow-ai",
+    title: "rightnow-ai",
+    description:
+      "Pipeline integrations I added in November 2026 to an open-source, self-hosted cold-email platform: Apollo lead sourcing, reply routing, Slack alerts, and HubSpot sync.",
+    detail:
+      "rightnow-ai is an open-source, self-hosted cold-email platform. You connect your own Gmail, Microsoft 365, or IMAP/SMTP mailboxes, warm them up, run multi-step campaigns, and handle replies and deals in one place. The original author built the core product: the sending engine, inbox, CRM, and most of the interface.\n\nIn November 2026 I added a set of pipeline integrations in my fork. The app can now find and enrich leads through saved Apollo searches, verify addresses with MillionVerifier, and skip customer domains and excluded regions. It picks up referrals in replies, assigns leads to reps by rotation or territory, forwards interested replies to the owner, and posts alerts to Slack, with another alert if nobody answers in time. Engaged contacts and mapped deals are pushed to HubSpot.\n\nMuch of the work was making retries safe. Apollo credits are reserved in a database transaction before the paid lookup, so a crash can lose a credit but can't go over the daily cap or pay for the same person twice. Automatic forwards are never retried, because a second attempt could send a duplicate. I tested the outside services against stubbed responses, not live accounts.",
+    imageUrl: "/rightnowAi.webp",
+    imageAlt:
+      "rightnow-ai's Leads page, with search and filter controls above a table of sample leads showing email, company, verification status, last activity, and email provider.",
+    githubUrl: `${GH}/rightnow-ai`,
+    tags: ["TypeScript", "Next.js", "PostgreSQL", "Prisma", "HubSpot API"],
+  },
+  {
     id: "shippy",
     title: "shippy",
     description:
