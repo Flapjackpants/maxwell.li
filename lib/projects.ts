@@ -42,6 +42,18 @@ const GH = "https://github.com/Flapjackpants";
 /** Original collection rendered directly by the retro homepage. */
 export const PROJECTS = [
   {
+    id: "wseed",
+    title: "wSeed",
+    description:
+      "Browser-based 3D viewer for Minecraft Java worlds that fills in unexplored land, biomes, and structures from the world seed. Built in December 2026.",
+    detail:
+      "wSeed opens a Minecraft Java world folder or .zip in the browser and lets you fly around it in 3D, from a single block up to the whole world wrapped onto a globe. Saved chunks use your resource packs or the default Minecraft textures, and land nobody has explored yet is approximated from the seed. Overlays show biomes, structures, slime chunks, and which game version each chunk came from, and you can drop into a street view at ground level.\n\nI built it in December 2026. A Rust core compiled to WebAssembly parses the region files, decodes the different chunk formats, and builds the meshes in a pool of web workers. Three.js draws the result as a quadtree that adds detail as you get closer, from street level to the world border, and bends the flat, square world onto a sphere when you zoom all the way out.\n\nThe seed math comes from cubiomes, Cubitect's open-source C library, which I compiled to WebAssembly with a small wrapper. Biomes and structure positions come from it directly. Seed terrain is an estimate, with trees and ponds scattered to match the biome, so it's a preview and not a block-for-block copy of what the game would generate.",
+    imageUrl: "/wSeed.png",
+    imageAlt:
+      "wSeed showing a 3D Minecraft landscape of forests, rivers, and beaches stretching to distant desert and snow under a night sky, with panels for the world seed, overlays, height, and zoom.",
+    tags: ["TypeScript", "Rust", "WebAssembly", "Three.js"],
+  },
+  {
     id: "risk-governor",
     title: "Risk Governor",
     description:
