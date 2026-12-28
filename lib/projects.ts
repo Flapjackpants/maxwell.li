@@ -42,6 +42,18 @@ const GH = "https://github.com/Flapjackpants";
 /** Original collection rendered directly by the retro homepage. */
 export const PROJECTS = [
   {
+    id: "risk-governor",
+    title: "Risk Governor",
+    description:
+      "Cornell FinTech Club, November 2026 — risk review tool for trading pods, built on the Millennium team with mentorship from Millennium Management.",
+    detail:
+      "Risk Governor was developed in November 2026 as part of Cornell FinTech Club, on the Millennium team, mentored by Millennium Management. It reviews a \"pod\", a small trading team with its own capital. You enter the holdings or pick a synthetic test pod, and it gathers prices, news, and the pod's value history, runs the risk models, and returns a verdict of skilled, unlucky, broken, or inconclusive. It also checks whether the pod looks like it's gaming its stop-loss rule.\n\nI worked on the risk core and on connecting the pieces. I built the models for expected drawdown and recovery time when daily returns are correlated, the chance of hitting monthly and yearly loss limits, whether a position is too large for its stop, and steady returns that hide rare large losses. I also extended the runner that combines the risk tools so one failed calculation doesn't stop the others, wrote the risk core's tests, built the end-to-end runner, and added test pods and the analyst's results to the web page.\n\nTeammates built the data retrieval and original web page, the value-at-risk and factor models, and the analyst. The analyst uses fixed rules by default and can call Gemini or Claude instead. Code checks each answer before it's shown: thin data always gives \"inconclusive\", and a verdict has to cite metrics that exist in the input.",
+    imageUrl: "/riskGovernor.png",
+    imageAlt:
+      "Risk Governor's web page showing a synthetic test pod: a form with the pod's name, strategy, and data source on the left, and a line chart of its value on the right, with slow gains broken by sudden drops.",
+    tags: ["Python", "pandas", "SciPy", "LLM", "Quant risk"],
+  },
+  {
     id: "rightnow-ai",
     title: "rightnow-ai",
     description:
