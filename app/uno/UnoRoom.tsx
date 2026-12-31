@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { Color } from "@/lib/uno/engine";
 import type { RoomAction, RoomView } from "@/lib/uno/rooms";
+import { Chat, ChatButton } from "./Chat";
 import { Choice, LOBBY_SIZES } from "./Choice";
 import { Modal } from "./Modal";
 import { NameField, saveName } from "./NameField";
@@ -85,8 +86,8 @@ function useRoom(code: string) {
     };
   }, [url]);
 
-  const send: Send = async (action) => {
-    setBusy(true);
+  /** Resolves to the reason when the action did not go through, or null. */
+  async function post(action: RoomAction): Promise<string | null> {
     try {
       const response = await fetch(url, {
         method: "POST",
@@ -94,19 +95,23 @@ function useRoom(code: string) {
         body: JSON.stringify(action),
       });
       const text = await response.text();
-      if (response.ok) {
-        accept(text);
-        setError(null);
-      } else {
-        setError(JSON.parse(text).error ?? "That did not work. Try again.");
-      }
+      if (!response.ok) return JSON.parse(text).error ?? "That did not work. Try again.";
+      accept(text);
+      return null;
     } catch {
-      setError("No connection. Try again.");
+      return "No connection. Try again.";
     }
+  }
+
+  const send: Send = async (action) => {
+    setBusy(true);
+    setError(await post(action));
     setBusy(false);
   };
+  /** Apart from `send`, so a message never locks the cards. */
+  const say = (text: string) => post({ type: "chat", text });
 
-  return { room, ended, error, offline, busy, send };
+  return { room, ended, error, offline, busy, send, say };
 }
 
 /** Keeps a phone screen on during a game. The browser drops the lock whenever the page is hidden. */
@@ -148,7 +153,7 @@ export function UnoRoom({
   onExit: () => void;
   onQueue: Queue;
 }) {
-  const { room, ended, error, offline, busy, send } = useRoom(code);
+  const { room, ended, error, offline, busy, send, say } = useRoom(code);
   useWakeLock(room?.joined === true && room.stage === "playing");
 
   if (ended || !room) {
@@ -219,14 +224,17 @@ export function UnoRoom({
   return (
     <>
       {reconnecting}
-      <Modal label="Menu" title="Game menu" className={styles.gameMenu}>
-        {!room.queue && <Invite room={room} />}
-        <PlayerList room={room} busy={busy} send={send} />
-        {room.spectators > 0 && <p>{room.spectators} watching</p>}
-        <button type="button" className={styles.btn} data-tone="red" onClick={leave}>
-          {room.stage === "playing" && room.seat !== -1 ? "Leave game" : "Back to menu"}
-        </button>
-      </Modal>
+      <div className={styles.gameMenu}>
+        {room.stage === "playing" && <ChatButton messages={room.chat} onSay={say} />}
+        <Modal label="Menu" title="Game menu">
+          {!room.queue && <Invite room={room} />}
+          <PlayerList room={room} busy={busy} send={send} />
+          {room.spectators > 0 && <p>{room.spectators} watching</p>}
+          <button type="button" className={styles.btn} data-tone="red" onClick={leave}>
+            {room.stage === "playing" && room.seat !== -1 ? "Leave game" : "Back to menu"}
+          </button>
+        </Modal>
+      </div>
       <UnoTable
         view={room.game}
         players={room.players}
@@ -236,7 +244,9 @@ export function UnoRoom({
         onAction={send}
         onTint={onTint}
       >
-        <Results room={room} busy={busy} error={error} send={send} onExit={leave} onQueue={onQueue} />
+        <Results room={room} busy={busy} error={error} send={send} onExit={leave} onQueue={onQueue}>
+          <Chat messages={room.chat} onSay={say} />
+        </Results>
       </UnoTable>
     </>
   );
@@ -442,6 +452,7 @@ function Results({
   send,
   onExit,
   onQueue,
+  children,
 }: {
   room: JoinedRoom;
   busy: boolean;
@@ -449,6 +460,7 @@ function Results({
   send: Send;
   onExit: () => void;
   onQueue: Queue;
+  children: React.ReactNode;
 }) {
   const [queueError, setQueueError] = useState<string | null>(null);
   const { queue, stage } = room;
@@ -509,6 +521,7 @@ function Results({
         </button>
       )}
       {(error ?? queueError) && <p role="alert" className={styles.error}>{error ?? queueError}</p>}
+      {children}
       <table className={styles.tally}>
         <thead>
           <tr>

@@ -37,7 +37,6 @@ const MAX_ROOMS = 500;
 const MAX_ROOMS_PER_NETWORK = 20;
 const MAX_SPECTATORS = 50;
 const MAX_BAD_CODES_PER_MINUTE = 30;
-export const MAX_CHAT_LENGTH = 200;
 const CHAT_KEPT = 50;
 const CHAT_BURST = 5;
 const CHAT_BURST_MS = 10_000;

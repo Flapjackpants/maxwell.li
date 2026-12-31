@@ -252,12 +252,85 @@
   top: calc(-1 * var(--header-room) + var(--s-2));
   right: var(--gutter);
   z-index: 15;
+  display: flex;
+  gap: var(--s-2);
+}
+
+.gameMenu > .btn {
   min-height: 2.5rem;
 }
 
 .watching {
   padding: var(--s-3);
   text-align: center;
+}
+
+/* ─── Chat ──────────────────────────────────────────────────────────────── */
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.chat ol {
+  height: min(16rem, 32dvh);
+  padding: var(--s-2) var(--s-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 0.6rem;
+  background: var(--panel-deep);
+  overflow-wrap: anywhere;
+}
+
+.chat strong,
+.toast strong {
+  font-weight: 400;
+  color: var(--gold);
+}
+
+.chat [data-mine="true"] strong {
+  color: #9fd0ff;
+}
+
+.chat form {
+  flex-direction: row;
+  gap: var(--s-2);
+}
+
+.chat input {
+  min-width: 0;
+  flex: 1;
+}
+
+.unread {
+  margin-left: var(--s-2);
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.4rem;
+  background: var(--gold);
+  color: var(--ink);
+  text-shadow: none;
+}
+
+/* The newest message, for the few seconds it takes to read it. */
+.toast {
+  position: absolute;
+  top: calc(100% + var(--s-2));
+  right: 0;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--gutter));
+  pointer-events: none;
+}
+
+.toast p {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: var(--s-2) var(--s-3);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  border-radius: 0.6rem;
+  background: var(--ink);
+  overflow-wrap: anywhere;
+  animation: toast 5s both;
 }
 
 /* ─── Menus ─────────────────────────────────────────────────────────────── */
@@ -526,10 +599,10 @@
   text-shadow: 0 2px 0 rgb(0 0 0 / 0.45);
 }
 
-.face[data-color="red"], .facts [data-color="red"] dd { background-color: var(--card-red); }
-.face[data-color="yellow"], .facts [data-color="yellow"] dd { background-color: var(--card-yellow); color: var(--ink); text-shadow: none; }
-.face[data-color="green"], .facts [data-color="green"] dd { background-color: var(--card-green); }
-.face[data-color="blue"], .facts [data-color="blue"] dd { background-color: var(--card-blue); }
+.face[data-color="red"] { background-color: var(--card-red); }
+.face[data-color="yellow"] { background-color: var(--card-yellow); color: var(--ink); text-shadow: none; }
+.face[data-color="green"] { background-color: var(--card-green); }
+.face[data-color="blue"] { background-color: var(--card-blue); }
 
 /* A checker of small pixels, so the paint looks printed. */
 .face:not([data-color="wild"]) {
@@ -598,87 +671,6 @@
   gap: var(--s-3);
 }
 
-.side {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-2);
-  padding: var(--s-3);
-  border-radius: 0.9rem;
-  background: var(--panel);
-  box-shadow: 0 6px 0 rgb(0 0 0 / 0.4);
-}
-
-.status {
-  font-size: 1.8rem;
-  line-height: 1;
-  overflow-wrap: anywhere;
-}
-
-.status span {
-  display: inline-block;
-  animation: pop 320ms ease-out;
-}
-
-.status[data-turn="true"],
-.status[data-over="true"] {
-  color: var(--gold);
-  text-shadow: 0 3px 0 var(--ink);
-}
-
-.status[data-over="true"] {
-  font-size: 2.75rem;
-}
-
-.timer {
-  position: absolute;
-  top: var(--s-3);
-  right: var(--s-3);
-  line-height: 1.4;
-}
-
-.timer[data-hot="true"] {
-  color: #ffb3a8;
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--s-2);
-  margin: 0;
-  text-align: center;
-}
-
-.facts dt {
-  font-size: 1.1rem;
-  color: #c3d0d3;
-}
-
-.facts dd {
-  margin: 0;
-  padding: 0.2rem;
-  border-radius: 0.5rem;
-  background: var(--panel-deep);
-  font-size: 1.6rem;
-  line-height: 1.1;
-  animation: pop 320ms ease-out;
-}
-
-.facts [data-hot="true"] dd {
-  background: #cf3a3f;
-}
-
-.log {
-  min-height: 2.9rem;
-  font-size: 1.15rem;
-  color: #dbe4e6;
-}
-
-/* Phones show the last two moves, so the hand stays in view. */
-.log li:nth-last-child(n + 3) {
-  display: none;
-}
-
 .felt {
   display: flex;
   min-width: 0;
@@ -698,32 +690,51 @@
   max-width: 13rem;
   flex-direction: column;
   align-items: center;
-  padding: var(--s-2) var(--s-3);
+  gap: var(--s-1);
+}
+
+/* A name tag. Gold while it is that player's turn. */
+.who {
+  padding: 0 var(--s-2) 0.1rem;
   border: 3px solid transparent;
-  border-radius: 0.8rem;
+  border-radius: 0.6rem;
   background: rgb(16 24 30 / 0.78);
   font-size: 1.15rem;
   line-height: 1.1;
   text-align: center;
 }
 
-.opponents li[data-turn="true"] {
+.who[data-turn="true"] {
   border-color: var(--gold);
   animation: throb 700ms ease-in-out infinite alternate;
 }
 
-.who > span {
+.who small {
   display: block;
+  font-size: inherit;
 }
 
-.opponents strong {
+.who strong {
   font-size: 1.35rem;
   font-weight: 400;
   color: #fff;
   overflow-wrap: anywhere;
 }
 
-.opponents b {
+.timer {
+  margin-left: var(--s-2);
+}
+
+.timer[data-hot="true"] {
+  color: #ffb3a8;
+}
+
+.mine {
+  display: flex;
+  justify-content: center;
+}
+
+.who b {
   display: inline-block;
   font-weight: 400;
   color: var(--gold);
@@ -757,17 +768,6 @@
   min-width: 0;
   max-width: 22rem;
   flex: 1 1 0;
-  padding: var(--s-1) var(--s-2) var(--s-2);
-}
-
-.opponents[data-layout="fans"] li:not([data-turn="true"]) {
-  background: none;
-}
-
-.opponents[data-layout="fans"] .who {
-  padding: 0 var(--s-2);
-  border-radius: 0.5rem;
-  background: rgb(16 24 30 / 0.78);
 }
 
 .fan {
@@ -795,10 +795,6 @@
   scrollbar-width: none;
   gap: var(--s-1);
   padding: 3px;
-}
-
-.opponents[data-layout="names"] li {
-  padding: 0 var(--s-2);
 }
 
 .opponents[data-layout="names"] strong {
@@ -898,6 +894,14 @@
   transform: translateY(4px);
 }
 
+.direction {
+  align-self: center;
+  font-size: 2.5rem;
+  line-height: 1;
+  text-shadow: 0 3px 0 var(--ink);
+  animation: pop 320ms ease-out;
+}
+
 .pile {
   position: relative;
   width: var(--card-w);
@@ -961,6 +965,7 @@
 }
 
 .card {
+  position: relative;
   display: block;
   padding: 0;
   border: 0;
@@ -1002,6 +1007,20 @@
   }
 }
 
+/* Marks the place of a card in a set, on the strip that the next card leaves free. */
+.order {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 0.45rem;
+  min-width: 1.8rem;
+  border-radius: 0.4rem;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 1.6rem;
+  line-height: 1.8rem;
+  text-align: center;
+}
+
 /* Stays under the thumb while a long hand scrolls behind it. */
 .bar {
   position: sticky;
@@ -1015,39 +1034,40 @@
   background: var(--panel-deep);
 }
 
-.tray {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-1);
-  padding-block: var(--s-2);
+.bar .btn {
+  width: 100%;
 }
 
-.tray li {
-  --card-w: 2.9rem;
+.barHead {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 2.75rem;
+  padding-bottom: var(--s-2);
+  line-height: 1.1;
 }
 
-.tray .value {
-  display: none;
+.bar .barHead .btn {
+  width: auto;
+  min-height: 2.5rem;
+  flex-shrink: 0;
 }
 
-.tray .corner {
-  position: static;
-  font-size: 2rem;
-}
-
-.tray button {
+.colors {
   display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  place-items: center;
-  border: 0;
-  background: none;
-  color: var(--gold);
-  cursor: pointer;
-  touch-action: manipulation;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+
+.colors .btn {
+  padding-inline: 0;
+  font-size: 1.35rem;
+}
+
+.targets {
+  max-height: 40dvh;
+  overflow-y: auto;
 }
 
 .choices {
@@ -1105,10 +1125,6 @@
     gap: var(--s-2);
   }
 
-  .side {
-    padding: var(--s-2) var(--s-3);
-  }
-
   .backs {
     display: none;
   }
@@ -1116,39 +1132,6 @@
   .fan {
     --card-w: 2.1rem;
     padding-bottom: 0.7rem;
-  }
-
-  .facts dd {
-    font-size: 1.35rem;
-  }
-
-  .log {
-    min-height: 1.45rem;
-  }
-
-  .log li:nth-last-child(n + 2) {
-    display: none;
-  }
-
-  .opponents li {
-    padding-block: var(--s-1);
-  }
-
-  /* The set tray must leave the hand visible, so more cards can be tapped. */
-  .hint[data-valid="true"] {
-    display: none;
-  }
-
-  .tray {
-    padding-block: 0;
-  }
-
-  .tray li {
-    --card-w: 2.2rem;
-  }
-
-  .tray .corner {
-    font-size: 1.4rem;
   }
 
   .center {
@@ -1160,22 +1143,28 @@
   }
 }
 
-/* Phones: one line of facts, so the table fits the screen without scrolling. */
 @media (max-width: 899px) {
-  .facts dt {
-    position: absolute;
-    overflow: hidden;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-
   .main {
     padding-bottom: var(--s-4);
   }
 
   .bubble {
     font-size: 1.25rem;
+  }
+
+  /* Always the same height, so choosing something never covers or moves the hand. */
+  .bar {
+    min-height: 8.25rem;
+  }
+
+  .bar:empty {
+    background: none;
+    pointer-events: none;
+  }
+
+  /* An endless animation on every card costs phones too much. */
+  .card {
+    animation: none;
   }
 }
 
@@ -1192,31 +1181,8 @@
     flex-basis: 2rem;
   }
 
-  .gameMenu {
+  .gameMenu > .btn {
     min-height: 2.75rem;
-  }
-
-  .table {
-    display: grid;
-    grid-template-columns: 17rem minmax(0, 1fr);
-    gap: var(--s-8);
-    align-items: center;
-  }
-
-  .status {
-    min-height: 3.6rem;
-  }
-
-  .log {
-    min-height: 11rem;
-  }
-
-  .log li {
-    padding-block: var(--s-1);
-  }
-
-  .log li:nth-last-child(n + 3) {
-    display: list-item;
   }
 
   .felt {
@@ -1251,12 +1217,9 @@
     padding: var(--s-3) var(--s-3) var(--s-4);
     border-radius: 0.9rem;
   }
-}
 
-/* An empty third column as wide as the side panel puts the cards mid-screen. */
-@media (min-width: 1200px) {
-  .table {
-    grid-template-columns: 17rem minmax(0, 1fr) 17rem;
+  .bar:empty {
+    display: none;
   }
 }
 
@@ -1289,6 +1252,12 @@
   100% { opacity: 0; transform: translateY(-2rem) scale(1.05) rotate(-3deg); }
 }
 
+@keyframes toast {
+  0% { opacity: 0; transform: translateY(-0.5rem); }
+  6%, 92% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shell *,
   .shell *::before {
@@ -1296,7 +1265,6 @@
     transition: none !important;
   }
 
-  /* The move log already says the same thing. */
   .shout {
     display: none;
   }

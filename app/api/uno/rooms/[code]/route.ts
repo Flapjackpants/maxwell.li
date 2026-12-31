@@ -10,7 +10,8 @@ import {
   MIN_HAND_SIZE,
   type Rules,
 } from "@/lib/uno/engine";
-import { actInRoom, getRoom, MAX_CHAT_LENGTH, networkOf, waitForNews } from "@/lib/uno/rooms";
+import { MAX_CHAT_LENGTH } from "@/lib/uno/limits";
+import { actInRoom, getRoom, networkOf, waitForNews } from "@/lib/uno/rooms";
 import { lobbySize } from "../schemas";
 import { playerToken, roomResponse, signedInMember } from "../shared";
 

@@ -46,9 +46,13 @@ function Symbol({ value }: { value: Value }) {
   return value;
 }
 
-/** The corner carries the value and a color letter, so overlapped cards stay readable. */
-export function CardFace({ card }: { card: number }) {
-  const { color, value } = cardOf(card);
+/**
+ * The corner carries the value and a color letter, so overlapped cards stay readable.
+ * A wild shows all colors until it is painted in the one that was picked.
+ */
+export function CardFace({ card, paint = null }: { card: number; paint?: Color | null }) {
+  const { value } = cardOf(card);
+  const color = cardOf(card).color ?? paint;
   return (
     <span className={styles.face} data-color={color ?? "wild"} data-value={value} aria-hidden="true">
       <span className={styles.corner}>
