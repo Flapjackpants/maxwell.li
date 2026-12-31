@@ -8,13 +8,13 @@ export function Modal({
   label,
   title,
   tone,
-  className = "",
+  onToggle,
   children,
 }: {
   label: React.ReactNode;
   title: string;
   tone?: string;
-  className?: string;
+  onToggle?: (open: boolean) => void;
   children: React.ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -22,10 +22,13 @@ export function Modal({
     <>
       <button
         type="button"
-        className={`${styles.btn} ${className}`}
+        className={styles.btn}
         data-tone={tone}
         aria-haspopup="dialog"
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          dialog.current?.showModal();
+          onToggle?.(true);
+        }}
       >
         {label}
       </button>
@@ -33,6 +36,7 @@ export function Modal({
         ref={dialog}
         className={styles.dialog}
         aria-label={title}
+        onClose={() => onToggle?.(false)}
         onClick={(event) => {
           if (event.target === dialog.current) dialog.current.close();
         }}

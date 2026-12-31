@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeftRight } from "lucide-react";
 import { MotionConfig, motion, useAnimate, useReducedMotion } from "framer-motion";
 import {
   canPlay,
@@ -18,7 +17,7 @@ import {
   type View,
 } from "@/lib/uno/engine";
 import { useMediaQuery } from "@/app/components/ScrollScene";
-import { CardBack, CardFace, cardName, COLOR_NAMES } from "./CardFace";
+import { CARD_HELP, CardBack, CardFace, cardName, COLOR_NAMES } from "./CardFace";
 import styles from "./uno.module.css";
 
 export type TablePlayer = { name: string; wins: number; away?: boolean; bot?: boolean };
@@ -33,6 +32,9 @@ const FANS_ON_DESKTOP = 5;
 /** Past this many, a tile is only a name and a number. */
 const MAX_TILES = 9;
 const FLIGHT_MS = 420;
+/** Seconds between the cards of one move as they land on the pile. */
+const LANDING_GAP = 0.16;
+const LONG_PRESS_MS = 400;
 const SPRING = { type: "spring", stiffness: 420, damping: 26 } as const;
 
 const VALUES = [...new Set(CARDS.map((card) => card.value))];
@@ -42,20 +44,6 @@ function sortHand(hand: number[], byNumber: boolean): number[] {
   const face = (card: number) => card % CARDS.length;
   const rank = (card: number) => (byNumber ? VALUES.indexOf(cardOf(card).value) : 0);
   return [...hand].sort((a, b) => rank(a) - rank(b) || face(a) - face(b) || a - b);
-}
-
-/** Draws come one card at a time, so a run of them reads as one move. */
-function mergeDraws(log: GameEvent[]): GameEvent[] {
-  const merged: GameEvent[] = [];
-  for (const event of log) {
-    const last = merged[merged.length - 1];
-    if (event.type === "draw" && last?.type === "draw" && last.seat === event.seat) {
-      merged[merged.length - 1] = { ...last, count: last.count + event.count };
-    } else {
-      merged.push(event);
-    }
-  }
-  return merged;
 }
 
 /** Sends a card back from the deck to the seat of everyone else who just drew. */
@@ -102,6 +90,50 @@ function useFlights(table: React.RefObject<HTMLDivElement | null>, view: View, s
   return air;
 }
 
+/** Tracks which card is hovered, focused by keyboard, or held down on a touch screen. Letting go of a held card does not play it. */
+function usePeek() {
+  const [peek, setPeek] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const held = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const stop = () => {
+    clearTimeout(timer.current);
+    setPeek(null);
+  };
+  const peekProps = (card: number) => ({
+    onPointerEnter: (event: React.PointerEvent) => {
+      if (event.pointerType === "mouse") setPeek(card);
+    },
+    onPointerDown: (event: React.PointerEvent) => {
+      held.current = false;
+      if (event.pointerType === "mouse") return;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        held.current = true;
+        setPeek(card);
+      }, LONG_PRESS_MS);
+    },
+    onPointerUp: (event: React.PointerEvent) => {
+      if (event.pointerType !== "mouse") stop();
+    },
+    onPointerLeave: stop,
+    onPointerCancel: stop,
+    onFocus: (event: React.FocusEvent) => {
+      if (event.target.matches(":focus-visible")) setPeek(card);
+    },
+    onBlur: stop,
+    onContextMenu: (event: React.MouseEvent) => {
+      if (held.current) event.preventDefault();
+    },
+    onClickCapture: (event: React.MouseEvent) => {
+      if (held.current) event.stopPropagation();
+      held.current = false;
+    },
+  });
+  return { peek, peekProps };
+}
+
 /** Big pop-up word for the moments that deserve one. */
 function shoutFor(event: GameEvent | undefined): string | null {
   switch (event?.type) {
@@ -111,6 +143,8 @@ function shoutFor(event: GameEvent | undefined): string | null {
       return "UNO!";
     case "caught":
       return "Caught! +2";
+    case "cancel":
+      return "Cancelled!";
     case "swap":
       return "Swap!";
     case "rotate":
@@ -139,7 +173,7 @@ function shoutFor(event: GameEvent | undefined): string | null {
 }
 
 export function UnoTable({
-  view,
+  view: live,
   players,
   turnSecondsLeft = null,
   busy,
@@ -153,7 +187,7 @@ export function UnoTable({
   turnSecondsLeft?: number | null;
   busy: boolean;
   error: string | null;
-  onAction: (action: Action) => void;
+  onAction: (action: Action) => void | Promise<void>;
   /** Reports the current color, for the background. */
   onTint: (color: Color | null) => void;
   /** Shown once the round is over. */
@@ -165,9 +199,21 @@ export function UnoTable({
   const [ready, setReady] = useState(false);
   /** The color already picked for a card that still needs a player to swap with. */
   const [pickedColor, setPickedColor] = useState<Color | null>(null);
+  /** Cards already on the pile here while the server still checks the move. */
+  const [sent, setSent] = useState<{ cards: number[]; color: Color; at: number } | null>(null);
+  const waiting = sent !== null && sent.at === live.eventCount;
+  const view: View = waiting
+    ? {
+        ...live,
+        hand: live.hand.filter((card) => !sent.cards.includes(card)),
+        discard: [...live.discard, ...sent.cards],
+        color: sent.color,
+      }
+    : live;
   const [table, animate] = useAnimate<HTMLDivElement>();
   const reducedMotion = useReducedMotion();
-  const air = useFlights(table, view, reducedMotion === true);
+  const air = useFlights(table, live, reducedMotion === true);
+  const { peek, peekProps } = usePeek();
   const wide = useMediaQuery("(min-width: 900px)");
   const over = view.winner !== null;
 
@@ -191,7 +237,7 @@ export function UnoTable({
   const lastEvent = view.log[view.log.length - 1];
   const shout = shoutFor(lastEvent);
   // Changes with every move, so the same word can pop twice in a row.
-  const moment = `${view.deckCount}-${view.discard.length}-${JSON.stringify(lastEvent)}`;
+  const moment = `${live.deckCount}-${live.discard.length}-${JSON.stringify(lastEvent)}`;
 
   useEffect(() => {
     if (shout && !reducedMotion) {
@@ -199,7 +245,7 @@ export function UnoTable({
     }
   }, [moment, shout, reducedMotion, animate, table]);
 
-  const myTurn = !over && view.turn === view.seat;
+  const myTurn = !over && !waiting && view.turn === view.seat;
   const playable = (card: number) => myTurn && canPlay(view, card);
   // Picks from before the table changed no longer count.
   const choosing =
@@ -208,6 +254,7 @@ export function UnoTable({
   const spinning = myTurn && view.roulette === "choose";
   const askColor = choosing.length > 0 && needsColor(choosing[0]) && pickedColor === null;
   const targets = choosing.length > 0 ? swapTargets(view, choosing[0], choosing.length) : [];
+  const asking = choosing.length > 0 || spinning;
   const canJoin = (card: number) =>
     building && (choosing.includes(card) || setMates(view.rules, view.hand, choosing[0]).includes(card));
 
@@ -220,10 +267,18 @@ export function UnoTable({
       ? "fans"
       : opponents.length <= MAX_TILES ? "tiles" : "names";
 
-  function submit(cards: number[], extra: { color?: Color; target?: number } = {}) {
+  // A long hand can reach past the screen. Its choices sit below it, so bring both into view.
+  useEffect(() => {
+    if (asking) window.scrollTo({ top: document.documentElement.scrollHeight });
+  }, [asking]);
+
+  async function submit(cards: number[], extra: { color?: Color; target?: number } = {}) {
     const [card, ...then] = cards;
-    onAction({ type: "play", card, then, ...extra });
+    const color = extra.color ?? cardOf(cards[cards.length - 1]).color ?? live.color;
     setPicks([]);
+    setSent({ cards, color, at: live.eventCount });
+    await onAction({ type: "play", card, then, ...extra });
+    setSent(null);
   }
 
   /** Plays the cards, or asks for the color or player they still need. */
@@ -254,12 +309,6 @@ export function UnoTable({
     else submit(choosing, { color });
   }
 
-  function moveEarlier(index: number) {
-    const next = [...choosing];
-    [next[index - 1], next[index]] = [next[index], next[index - 1]];
-    setPicks(next);
-  }
-
   function describe(event: GameEvent): string {
     const who = nameOf(event.seat);
     switch (event.type) {
@@ -269,6 +318,8 @@ export function UnoTable({
         return `${who} drew ${event.count === 1 ? "a card" : `${event.count} cards`}`;
       case "pass":
         return `${who} kept the card`;
+      case "cancel":
+        return `${who} cancelled the penalty`;
       case "uno":
         return `${who} called UNO!`;
       case "caught":
@@ -295,13 +346,19 @@ export function UnoTable({
   else if (myTurn && view.roulette) status = `Draw until you get ${COLOR_NAMES[view.color]}`;
   else if (myTurn && view.pending > 0) status = canAnswer ? `Answer it, or draw ${view.pending}` : `Draw ${view.pending}`;
   else if (myTurn && view.drawn !== null) status = `You drew ${cardName(view.drawn)}. Play it?`;
-  else if (myTurn) status = "Your turn";
+  else if (view.turn === view.seat) status = "Your turn";
 
   const top = view.discard[view.discard.length - 1];
-  const pile = view.discard.slice(-PILE_SIZE);
   const hand = sortHand(view.hand, view.rules.sets);
-  const lastPlay = view.log.findLast((event) => event.type === "play");
-  const iPlayedTop = lastPlay?.seat === view.seat;
+  const lastPlayAt = view.log.findLastIndex((event) => event.type === "play");
+  const lastPlay = view.log[lastPlayAt];
+  const iPlayedTop = waiting || lastPlay?.seat === view.seat;
+  // Every card of the last move lands on its own, including those that Discard All took along.
+  const dump = view.log[lastPlayAt + 1];
+  let landed = 1;
+  if (waiting) landed = sent.cards.length;
+  else if (lastPlay?.type === "play") landed = lastPlay.cards.length + (dump?.type === "dump" ? dump.count : 0);
+  const pile = view.discard.slice(-Math.max(PILE_SIZE, landed + 1));
   const canCall =
     !over && !view.rules.automatic && (view.exposed === view.seat ||
       (myTurn && view.called !== view.seat && canReachOne(view, view.hand)));
@@ -312,6 +369,8 @@ export function UnoTable({
   if (canDraw && view.roulette) deckHint = `Draw until ${COLOR_NAMES[view.color]}`;
   else if (canDraw && view.pending > 0) deckHint = `Draw ${view.pending}×`;
   else if (canDraw && !canAnswer) deckHint = "Draw";
+  const help = peek !== null && view.hand.includes(peek) ? CARD_HELP[cardOf(peek).value] : undefined;
+  const deckBubble = deckHint ?? (!over && view.pending > 0 ? `+${view.pending + view.paid}` : null);
 
   // A catch goes first: it is gone after the next move, and calling UNO is not.
   let pileHint: string | null = null;
@@ -319,55 +378,43 @@ export function UnoTable({
   else if (canCall) pileHint = "UNO!";
   const calledUno = !over && view.called === view.seat;
 
+  const cancel = <button type="button" className={styles.btn} onClick={() => setPicks([])}>Cancel</button>;
+
+  function nameTag(seat: number, count: number, showWins: boolean) {
+    const { name, wins, bot, away } = players[seat];
+    const active = !over && view.turn === seat;
+    return (
+      <span className={styles.who} data-turn={active}>
+        <strong>{seat === view.seat ? "You" : name}</strong>
+        {active && turnSecondsLeft !== null && (
+          <span className={styles.timer} data-hot={turnSecondsLeft <= 10} role="timer">{turnSecondsLeft}s</span>
+        )}
+        <small>
+          <b key={count}>{count}</b> {count === 1 ? "card" : "cards"}
+          {showWins && ` · ${wins} ${wins === 1 ? "win" : "wins"}`}
+          {bot && " · bot"}
+          {away && " · away"}
+        </small>
+      </span>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user" transition={SPRING}>
       <div className={styles.table} ref={table}>
-        <aside className={styles.side}>
-          <p className={styles.status} role="status" data-turn={myTurn} data-over={over}>
-            <span key={status}>{status}</span>
-          </p>
-          {!over && turnSecondsLeft !== null && (
-            <p className={styles.timer} data-hot={myTurn && turnSecondsLeft <= 10} role="timer">
-              {turnSecondsLeft}s
-            </p>
-          )}
-          <dl className={styles.facts}>
-            <div data-color={view.color}>
-              <dt>Color</dt>
-              <dd key={view.color}>{COLOR_NAMES[view.color]}</dd>
-            </div>
-            <div data-hot={view.pending > 0}>
-              <dt>Penalty</dt>
-              <dd key={view.pending}>{view.pending > 0 ? `+${view.pending}` : "0"}</dd>
-            </div>
-            <div>
-              <dt>Order</dt>
-              <dd key={view.direction} aria-label={view.direction === 1 ? "Forward" : "Reversed"}>
-                {view.direction === 1 ? "→" : "←"}
-              </dd>
-            </div>
-          </dl>
-          <ol className={styles.log} aria-label="Recent moves">
-            {mergeDraws(view.log).slice(-4).map((event, i) => <li key={i}>{describe(event)}</li>)}
-          </ol>
-        </aside>
+        <p className="sr-only" role="status">
+          {status}. {lastEvent && `${describe(lastEvent)}.`}
+        </p>
 
         <div className={styles.felt}>
           <ul className={styles.opponents} data-layout={layout} aria-label="Other players">
             {opponents.map((seat) => {
-              const count = view.counts[seat];
+              // Penalty cards arrive together, once the last one is drawn.
+              const count = view.counts[seat] - (seat === view.turn ? view.paid : 0);
               const backs = layout === "names" ? 0 : Math.min(count, layout === "fans" ? MAX_FAN : MAX_BACKS);
               return (
-                <li key={seat} data-seat={seat} data-turn={!over && view.turn === seat}>
-                  <span className={styles.who}>
-                    <strong>{players[seat].name}</strong>
-                    <span>
-                      <b key={count}>{count}</b> {count === 1 ? "card" : "cards"}
-                      {layout !== "names" && ` · ${players[seat].wins} ${players[seat].wins === 1 ? "win" : "wins"}`}
-                      {players[seat].bot && " · bot"}
-                      {players[seat].away && " · away"}
-                    </span>
-                  </span>
+                <li key={seat} data-seat={seat}>
+                  {nameTag(seat, count, layout !== "names")}
                   <span className={layout === "fans" ? styles.fan : styles.backs}>
                     {Array.from({ length: backs }, (_, i) => (
                       <span key={i} style={{ "--offset": backs > 1 ? (i / (backs - 1)) * 2 - 1 : 0 } as CSSProperties}>
@@ -391,56 +438,84 @@ export function UnoTable({
             >
               <CardBack />
               <span className={styles.count} aria-hidden="true">{view.deckCount}</span>
-              {deckHint && <span className={styles.bubble} data-hot={view.pending > 0 || view.roulette !== null}>{deckHint}</span>}
+              {deckBubble && <span className={styles.bubble} data-hot={view.pending > 0 || view.roulette !== null}>{deckBubble}</span>}
             </button>
+            {opponents.length > 1 && (
+              <span
+                key={view.direction}
+                className={styles.direction}
+                role="img"
+                aria-label={view.direction === 1 ? "Order: forward" : "Order: reversed"}
+              >
+                {view.direction === 1 ? "→" : "←"}
+              </span>
+            )}
             <button
               type="button"
               className={styles.pile}
-              aria-label={`${pileHint ? `${pileHint} ` : ""}Top card: ${cardName(top)}`}
+              aria-label={`${pileHint ? `${pileHint} ` : ""}Top card: ${cardName(top)}${cardOf(top).color ? "" : `, ${COLOR_NAMES[view.color]}`}`}
               disabled={busy || !pileHint}
               onClick={() => onAction({ type: canCatch ? "catch" : "uno" })}
             >
-              {pile.map((card) => (
+              {pile.map((card, i) => (
                 <motion.span
                   key={card}
                   layoutId={`card-${card}`}
-                  initial={iPlayedTop ? false : { y: -220, scale: 1.5, rotate: -40 }}
-                  animate={{ y: 0, scale: 1, rotate: ((card * 47) % 25) - 12 }}
+                  layoutDependency={view.discard.length}
+                  initial={iPlayedTop ? false : { y: -220, scale: 1.5, rotate: -40, opacity: 0 }}
+                  animate={{ y: 0, scale: 1, rotate: ((card * 47) % 25) - 12, opacity: 1 }}
+                  transition={{ ...SPRING, delay: Math.max(0, i - (pile.length - landed)) * LANDING_GAP }}
                 >
-                  <CardFace card={card} />
+                  <CardFace card={card} paint={card === top ? view.color : null} />
                 </motion.span>
               ))}
               {(pileHint || calledUno) && (
                 <span className={styles.bubble} data-hot={pileHint !== null}>{pileHint ?? "UNO called"}</span>
               )}
             </button>
-            {shout && <p key={moment} className={styles.shout} aria-hidden="true">{shout}</p>}
+            {/* Waits for the last card, so it never hides the others landing. */}
+            {shout && (
+              <p key={moment} className={styles.shout} style={{ animationDelay: `${(landed - 1) * LANDING_GAP}s` }} aria-hidden="true">
+                {shout}
+              </p>
+            )}
           </div>
 
           {over ? (
-            <section className={`${styles.panel} ${styles.result}`}>{children}</section>
+            <section className={`${styles.panel} ${styles.result}`}>
+              <p className={styles.score}>{status}</p>
+              {children}
+            </section>
           ) : (
             <>
               {view.seat === -1 && <p className={styles.watching}>You are watching. You play in the next round.</p>}
+              {view.seat !== -1 && <div className={styles.mine}>
+                {nameTag(view.seat, view.hand.length, true)}
+                {help && <p id="card-help" role="tooltip" className={styles.help}><strong>{cardName(peek!)}</strong> {help}</p>}
+              </div>}
               <ul className={styles.hand} aria-label={`Your hand, ${hand.length} cards`} data-turn={myTurn}>
                 {hand.map((card, i) => {
+                  const order = choosing.indexOf(card) + 1;
                   const offset = hand.length > 1 ? (i / (hand.length - 1)) * 2 - 1 : 0;
                   return (
-                    <li key={card} style={{ "--offset": offset, "--i": i } as CSSProperties}>
+                    <li key={card} style={{ "--offset": offset, "--i": i } as CSSProperties} {...peekProps(card)}>
                       <motion.div
                         layoutId={`card-${card}`}
+                        layoutDependency={hand.join()}
                         initial={{ y: -160, scale: 0.6, opacity: 0 }}
                         animate={{ y: 0, scale: 1, opacity: 1 }}
                       >
                         <button
                           type="button"
                           className={styles.card}
-                          aria-label={cardName(card)}
-                          aria-pressed={choosing.includes(card) ? true : undefined}
+                          aria-label={building && order > 0 ? `${cardName(card)}, number ${order} in the set` : cardName(card)}
+                          aria-describedby={help && peek === card ? "card-help" : undefined}
+                          aria-pressed={order > 0 ? true : undefined}
                           disabled={busy || (!playable(card) && !canJoin(card))}
                           onClick={() => tapCard(card)}
                         >
                           <CardFace card={card} />
+                          {building && order > 0 && <span className={styles.order} aria-hidden="true">{order}</span>}
                         </button>
                       </motion.div>
                     </li>
@@ -448,39 +523,27 @@ export function UnoTable({
                 })}
               </ul>
 
-              {(error || choosing.length > 0 || spinning || (myTurn && view.drawn !== null)) && <div className={styles.bar}>
+              {view.seat !== -1 && <div className={styles.bar}>
                 {error && <p role="alert" className={styles.error}>{error}</p>}
                 {building && (
                   <div role="group" aria-label="Your set">
-                    <p className={styles.hint} data-valid={playable(choosing[0])}>
-                      {playable(choosing[0])
-                        ? "Tap more cards of this number. The last one sets the color."
-                        : "The first card must match the pile. Move one that does to the front."}
-                    </p>
-                    <ol className={styles.tray}>
-                      {choosing.map((card, i) => (
-                        <motion.li key={card} layout>
-                          {i > 0 && (
-                            <button type="button" aria-label={`Move ${cardName(card)} earlier`} onClick={() => moveEarlier(i)}>
-                              <ArrowLeftRight aria-hidden="true" />
-                            </button>
-                          )}
-                          <span role="img" aria-label={cardName(card)}><CardFace card={card} /></span>
-                        </motion.li>
-                      ))}
-                    </ol>
-                    <div className={styles.choices}>
-                      <button
-                        type="button"
-                        className={styles.btn}
-                        data-tone="orange"
-                        disabled={busy || !playable(choosing[0])}
-                        onClick={() => play(choosing)}
-                      >
-                        Play {choosing.length}
-                      </button>
-                      <button type="button" className={styles.btn} onClick={() => setPicks([])}>Cancel</button>
+                    <div className={styles.barHead}>
+                      <p>
+                        {playable(choosing[0])
+                          ? "Tap more of the same card. The last one sets the color."
+                          : "Card 1 must match the pile. Tap the cards again to change the order."}
+                      </p>
+                      {cancel}
                     </div>
+                    <button
+                      type="button"
+                      className={styles.btn}
+                      data-tone="orange"
+                      disabled={busy || !playable(choosing[0])}
+                      onClick={() => play(choosing)}
+                    >
+                      Play {choosing.length}
+                    </button>
                   </div>
                 )}
                 {choosing.length === 0 && myTurn && view.drawn !== null && (
@@ -490,21 +553,27 @@ export function UnoTable({
                 )}
                 {((choosing.length > 0 && ready) || spinning) && (
                   <div role="group" aria-label={askColor || spinning ? "Pick a color" : "Swap hands with"}>
-                    <p>{askColor || spinning ? "Pick a color" : "Swap hands with"}</p>
-                    <div className={styles.choices}>
-                      {!askColor && !spinning
-                        ? targets.map((seat) => (
-                            <button key={seat} type="button" className={styles.btn} data-tone="blue" onClick={() => submit(choosing, { color: pickedColor ?? undefined, target: seat })}>
-                              {players[seat].name} ({view.counts[seat]})
-                            </button>
-                          ))
-                        : COLORS.map((color) => (
-                            <button key={color} type="button" className={styles.btn} data-color={color} disabled={busy} onClick={() => pickColor(color)}>
-                              {COLOR_NAMES[color]}
-                            </button>
-                          ))}
-                      {!spinning && <button type="button" className={styles.btn} onClick={() => setPicks([])}>Cancel</button>}
+                    <div className={styles.barHead}>
+                      <p>{askColor || spinning ? "Pick a color" : "Swap hands with"}</p>
+                      {!spinning && cancel}
                     </div>
+                    {askColor || spinning ? (
+                      <div className={styles.colors}>
+                        {COLORS.map((color) => (
+                          <button key={color} type="button" className={styles.btn} data-color={color} disabled={busy} onClick={() => pickColor(color)}>
+                            {COLOR_NAMES[color]}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className={`${styles.choices} ${styles.targets}`}>
+                        {targets.map((seat) => (
+                          <button key={seat} type="button" className={styles.btn} data-tone="blue" onClick={() => submit(choosing, { color: pickedColor ?? undefined, target: seat })}>
+                            {players[seat].name} ({view.counts[seat]})
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>}

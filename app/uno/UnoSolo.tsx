@@ -87,9 +87,11 @@ export function UnoSolo({
 
   return (
     <>
-      <Modal label="Menu" title="Game menu" className={styles.gameMenu}>
-        <button type="button" className={styles.btn} data-tone="red" onClick={onExit}>Leave game</button>
-      </Modal>
+      <div className={styles.gameMenu}>
+        <Modal label="Menu" title="Game menu">
+          <button type="button" className={styles.btn} data-tone="red" onClick={onExit}>Leave game</button>
+        </Modal>
+      </div>
       <UnoTable
         view={viewFor(game, YOU)}
         players={[{ name: "You", wins: wins[YOU] }, { name: "Bot", wins: wins[BOT] }]}

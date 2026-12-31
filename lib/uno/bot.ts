@@ -61,6 +61,7 @@ function dealUnseen(view: View, rng: Rng): Game {
     pending: view.pending,
     pendingKind: view.pendingKind,
     paying: view.paying,
+    paid: view.paid,
     roulette: view.roulette,
     drawn: view.drawn,
     called: null,

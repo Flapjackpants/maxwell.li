@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { Color } from "@/lib/uno/engine";
 import type { RoomAction, RoomView } from "@/lib/uno/rooms";
+import { Chat, ChatButton } from "./Chat";
 import { Choice, LOBBY_SIZES } from "./Choice";
 import { Modal } from "./Modal";
 import { NameField, saveName } from "./NameField";
@@ -12,22 +13,31 @@ import type { Queue } from "./UnoClient";
 import { UnoTable } from "./UnoTable";
 import styles from "./uno.module.css";
 
-// shortcut: one-second polling, switch to WebSockets if a rule ever needs split-second reactions.
-const POLL_MS = 1000;
+const RETRY_MS = 1000;
 
 type JoinedRoom = Extract<RoomView, { joined: true }>;
 type Send = (action: RoomAction) => Promise<void>;
 
-/** Polls the room and sends actions. Everything the server returns is the full current state. */
+/**
+ * Follows the room and sends actions. Everything the server returns is the full current state.
+ * The server holds each request until something changes, so the next one can start at once.
+ */
 function useRoom(code: string) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
-  /** Counts finished actions, so a poll that began before one cannot overwrite its result. */
-  const epoch = useRef(0);
+  const latest = useRef<{ version: number; text: string } | null>(null);
   const url = `/api/uno/rooms/${code}`;
+
+  /** Takes in an answer, unless a newer one came first or nothing changed. */
+  function accept(text: string) {
+    const next: RoomView = JSON.parse(text);
+    if (latest.current && (next.version < latest.current.version || text === latest.current.text)) return;
+    latest.current = { version: next.version, text };
+    setRoom(next);
+  }
 
   useEffect(() => {
     let stopped = false;
@@ -38,17 +48,19 @@ function useRoom(code: string) {
       if (polling || stopped) return;
       polling = true;
       clearTimeout(timer);
-      const startedAt = epoch.current;
+      let wait = RETRY_MS;
+      const since = latest.current ? `?since=${latest.current.version}` : "";
       try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-        const data = await response.json();
+        const response = await fetch(url + since, { signal: AbortSignal.timeout(8000) });
+        const text = await response.text();
         if (stopped) return;
         if (response.ok) {
-          if (startedAt === epoch.current) setRoom(data);
+          accept(text);
           setOffline(false);
+          wait = 0;
         } else if (response.status < 500) {
           stopped = true;
-          setEnded(data.error);
+          setEnded(JSON.parse(text).error);
           return;
         } else {
           setOffline(true);
@@ -58,7 +70,7 @@ function useRoom(code: string) {
       } finally {
         polling = false;
       }
-      if (!stopped) timer = setTimeout(poll, POLL_MS);
+      if (!stopped) timer = setTimeout(poll, wait);
     }
 
     // Phones pause timers while the screen is off, so catch up as soon as it is back.
@@ -74,29 +86,32 @@ function useRoom(code: string) {
     };
   }, [url]);
 
-  const send: Send = async (action) => {
-    setBusy(true);
+  /** Resolves to the reason when the action did not go through, or null. */
+  async function post(action: RoomAction): Promise<string | null> {
     try {
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(action),
       });
-      const data = await response.json();
-      if (response.ok) {
-        epoch.current += 1;
-        setRoom(data);
-        setError(null);
-      } else {
-        setError(data.error ?? "That did not work. Try again.");
-      }
+      const text = await response.text();
+      if (!response.ok) return JSON.parse(text).error ?? "That did not work. Try again.";
+      accept(text);
+      return null;
     } catch {
-      setError("No connection. Try again.");
+      return "No connection. Try again.";
     }
+  }
+
+  const send: Send = async (action) => {
+    setBusy(true);
+    setError(await post(action));
     setBusy(false);
   };
+  /** Apart from `send`, so a message never locks the cards. */
+  const say = (text: string) => post({ type: "chat", text });
 
-  return { room, ended, error, offline, busy, send };
+  return { room, ended, error, offline, busy, send, say };
 }
 
 /** Keeps a phone screen on during a game. The browser drops the lock whenever the page is hidden. */
@@ -138,7 +153,7 @@ export function UnoRoom({
   onExit: () => void;
   onQueue: Queue;
 }) {
-  const { room, ended, error, offline, busy, send } = useRoom(code);
+  const { room, ended, error, offline, busy, send, say } = useRoom(code);
   useWakeLock(room?.joined === true && room.stage === "playing");
 
   if (ended || !room) {
@@ -209,14 +224,17 @@ export function UnoRoom({
   return (
     <>
       {reconnecting}
-      <Modal label="Menu" title="Game menu" className={styles.gameMenu}>
-        {!room.queue && <Invite room={room} />}
-        <PlayerList room={room} busy={busy} send={send} />
-        {room.spectators > 0 && <p>{room.spectators} watching</p>}
-        <button type="button" className={styles.btn} data-tone="red" onClick={leave}>
-          {room.stage === "playing" && room.seat !== -1 ? "Leave game" : "Back to menu"}
-        </button>
-      </Modal>
+      <div className={styles.gameMenu}>
+        {room.stage === "playing" && <ChatButton messages={room.chat} onSay={say} />}
+        <Modal label="Menu" title="Game menu">
+          {!room.queue && <Invite room={room} />}
+          <PlayerList room={room} busy={busy} send={send} />
+          {room.spectators > 0 && <p>{room.spectators} watching</p>}
+          <button type="button" className={styles.btn} data-tone="red" onClick={leave}>
+            {room.stage === "playing" && room.seat !== -1 ? "Leave game" : "Back to menu"}
+          </button>
+        </Modal>
+      </div>
       <UnoTable
         view={room.game}
         players={room.players}
@@ -226,7 +244,9 @@ export function UnoRoom({
         onAction={send}
         onTint={onTint}
       >
-        <Results room={room} busy={busy} error={error} send={send} onExit={leave} onQueue={onQueue} />
+        <Results room={room} busy={busy} error={error} send={send} onExit={leave} onQueue={onQueue}>
+          <Chat messages={room.chat} onSay={say} />
+        </Results>
       </UnoTable>
     </>
   );
@@ -432,6 +452,7 @@ function Results({
   send,
   onExit,
   onQueue,
+  children,
 }: {
   room: JoinedRoom;
   busy: boolean;
@@ -439,6 +460,7 @@ function Results({
   send: Send;
   onExit: () => void;
   onQueue: Queue;
+  children: React.ReactNode;
 }) {
   const [queueError, setQueueError] = useState<string | null>(null);
   const { queue, stage } = room;
@@ -499,6 +521,7 @@ function Results({
         </button>
       )}
       {(error ?? queueError) && <p role="alert" className={styles.error}>{error ?? queueError}</p>}
+      {children}
       <table className={styles.tally}>
         <thead>
           <tr>
