@@ -9,6 +9,7 @@ import { Choice, LOBBY_SIZES } from "./Choice";
 import { Modal } from "./Modal";
 import { NameField, saveName } from "./NameField";
 import { RuleToggles } from "./RuleToggles";
+import { playCues } from "./sound";
 import type { Queue } from "./UnoClient";
 import { UnoTable } from "./UnoTable";
 import styles from "./uno.module.css";
@@ -140,6 +141,21 @@ function useWakeLock(active: boolean) {
   }, [active]);
 }
 
+/** Plays a sound for a message from someone else, and for a player who joins the lobby. */
+function useRoomSounds(room: RoomView | null) {
+  const heard = useRef<{ message: number; players: number } | null>(null);
+  useEffect(() => {
+    if (!room?.joined) return;
+    const last = room.chat.at(-1);
+    const now = { message: last?.id ?? 0, players: room.players.length };
+    if (heard.current) {
+      if (now.message > heard.current.message && !last?.mine) playCues(["chat"]);
+      if (room.stage === "lobby" && now.players > heard.current.players) playCues(["join"]);
+    }
+    heard.current = now;
+  }, [room]);
+}
+
 export function UnoRoom({
   code,
   signedIn,
@@ -155,6 +171,7 @@ export function UnoRoom({
 }) {
   const { room, ended, error, offline, busy, send, say } = useRoom(code);
   useWakeLock(room?.joined === true && room.stage === "playing");
+  useRoomSounds(room);
 
   if (ended || !room) {
     return (

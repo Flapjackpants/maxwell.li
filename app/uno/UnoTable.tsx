@@ -16,8 +16,10 @@ import {
   type GameEvent,
   type View,
 } from "@/lib/uno/engine";
+import { cardCues, cuesFor } from "@/lib/uno/cues";
 import { useMediaQuery } from "@/app/components/ScrollScene";
 import { CARD_HELP, CardBack, CardFace, cardName, COLOR_NAMES } from "./CardFace";
+import { playCues, setScene } from "./sound";
 import styles from "./uno.module.css";
 
 export type TablePlayer = { name: string; wins: number; away?: boolean; bot?: boolean };
@@ -35,6 +37,8 @@ const FLIGHT_MS = 420;
 /** Seconds between the cards of one move as they land on the pile. */
 const LANDING_GAP = 0.16;
 const LONG_PRESS_MS = 400;
+/** The turn timer ticks out loud from here on. */
+const URGENT_SECONDS = 5;
 const SPRING = { type: "spring", stiffness: 420, damping: 26 } as const;
 
 const VALUES = [...new Set(CARDS.map((card) => card.value))];
@@ -88,6 +92,24 @@ function useFlights(table: React.RefObject<HTMLDivElement | null>, view: View, s
   }, [table, view, skip]);
 
   return air;
+}
+
+/** Plays the sounds of a round, and its music until it ends. */
+function useSounds(view: View, urgent: number | null) {
+  const heard = useRef<View | null>(null);
+  const over = view.winner !== null;
+
+  useEffect(() => {
+    playCues(cuesFor(heard.current, view));
+    heard.current = view;
+  }, [view]);
+
+  useEffect(() => {
+    if (urgent !== null) playCues(["tick"]);
+  }, [urgent]);
+
+  useEffect(() => setScene(over ? "lobby" : "game"), [over]);
+  useEffect(() => () => setScene("lobby"), []);
 }
 
 /** Tracks which card is hovered, focused by keyboard, or held down on a touch screen. Letting go of a held card does not play it. */
@@ -246,6 +268,7 @@ export function UnoTable({
   }, [moment, shout, reducedMotion, animate, table]);
 
   const myTurn = !over && !waiting && view.turn === view.seat;
+  useSounds(live, myTurn && turnSecondsLeft !== null && turnSecondsLeft <= URGENT_SECONDS ? turnSecondsLeft : null);
   const playable = (card: number) => myTurn && canPlay(view, card);
   // Picks from before the table changed no longer count.
   const choosing =
@@ -275,6 +298,7 @@ export function UnoTable({
   async function submit(cards: number[], extra: { color?: Color; target?: number } = {}) {
     const [card, ...then] = cards;
     const color = extra.color ?? cardOf(cards[cards.length - 1]).color ?? live.color;
+    playCues(cardCues(cards));
     setPicks([]);
     setSent({ cards, color, at: live.eventCount });
     await onAction({ type: "play", card, then, ...extra });
@@ -284,6 +308,7 @@ export function UnoTable({
   /** Plays the cards, or asks for the color or player they still need. */
   function play(cards: number[]) {
     if (needsColor(cards[0]) || swapTargets(view, cards[0], cards.length).length > 1) {
+      playCues(["tap"]);
       setPicks(cards);
       setReady(true);
       setPickedColor(null);
@@ -294,8 +319,10 @@ export function UnoTable({
 
   function tapCard(card: number) {
     if (canJoin(card)) {
+      playCues(["tap"]);
       setPicks(choosing.includes(card) ? choosing.filter((id) => id !== card) : [...choosing, card]);
     } else if (setMates(view.rules, view.hand, card).length > 0) {
+      playCues(["tap"]);
       setPicks([card]);
       setReady(false);
     } else {
