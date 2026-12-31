@@ -12,22 +12,31 @@ import type { Queue } from "./UnoClient";
 import { UnoTable } from "./UnoTable";
 import styles from "./uno.module.css";
 
-// shortcut: one-second polling, switch to WebSockets if a rule ever needs split-second reactions.
-const POLL_MS = 1000;
+const RETRY_MS = 1000;
 
 type JoinedRoom = Extract<RoomView, { joined: true }>;
 type Send = (action: RoomAction) => Promise<void>;
 
-/** Polls the room and sends actions. Everything the server returns is the full current state. */
+/**
+ * Follows the room and sends actions. Everything the server returns is the full current state.
+ * The server holds each request until something changes, so the next one can start at once.
+ */
 function useRoom(code: string) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
-  /** Counts finished actions, so a poll that began before one cannot overwrite its result. */
-  const epoch = useRef(0);
+  const latest = useRef<{ version: number; text: string } | null>(null);
   const url = `/api/uno/rooms/${code}`;
+
+  /** Takes in an answer, unless a newer one came first or nothing changed. */
+  function accept(text: string) {
+    const next: RoomView = JSON.parse(text);
+    if (latest.current && (next.version < latest.current.version || text === latest.current.text)) return;
+    latest.current = { version: next.version, text };
+    setRoom(next);
+  }
 
   useEffect(() => {
     let stopped = false;
@@ -38,17 +47,19 @@ function useRoom(code: string) {
       if (polling || stopped) return;
       polling = true;
       clearTimeout(timer);
-      const startedAt = epoch.current;
+      let wait = RETRY_MS;
+      const since = latest.current ? `?since=${latest.current.version}` : "";
       try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-        const data = await response.json();
+        const response = await fetch(url + since, { signal: AbortSignal.timeout(8000) });
+        const text = await response.text();
         if (stopped) return;
         if (response.ok) {
-          if (startedAt === epoch.current) setRoom(data);
+          accept(text);
           setOffline(false);
+          wait = 0;
         } else if (response.status < 500) {
           stopped = true;
-          setEnded(data.error);
+          setEnded(JSON.parse(text).error);
           return;
         } else {
           setOffline(true);
@@ -58,7 +69,7 @@ function useRoom(code: string) {
       } finally {
         polling = false;
       }
-      if (!stopped) timer = setTimeout(poll, POLL_MS);
+      if (!stopped) timer = setTimeout(poll, wait);
     }
 
     // Phones pause timers while the screen is off, so catch up as soon as it is back.
@@ -82,13 +93,12 @@ function useRoom(code: string) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(action),
       });
-      const data = await response.json();
+      const text = await response.text();
       if (response.ok) {
-        epoch.current += 1;
-        setRoom(data);
+        accept(text);
         setError(null);
       } else {
-        setError(data.error ?? "That did not work. Try again.");
+        setError(JSON.parse(text).error ?? "That did not work. Try again.");
       }
     } catch {
       setError("No connection. Try again.");

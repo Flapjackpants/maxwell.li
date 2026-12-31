@@ -16,7 +16,16 @@ import {
 import { botAction, chooseAction, quickAction } from "../lib/uno/bot.ts";
 import { clampChange, pairPoints } from "../lib/uno/elo.ts";
 import { checkPassword, hashPassword } from "../lib/uno/password.ts";
-import { actInRoom, createRoom, getRoom, joinQueue, listRooms, networkOf, takeRatings } from "../lib/uno/rooms.ts";
+import {
+  actInRoom,
+  createRoom,
+  getRoom,
+  joinQueue,
+  listRooms,
+  networkOf,
+  takeRatings,
+  waitForNews,
+} from "../lib/uno/rooms.ts";
 import { createUnoToken, verifyUnoToken } from "../lib/uno/session.ts";
 
 const ALL_RULES = { ...Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, true])), handSize: 7 };
@@ -897,6 +906,23 @@ test("the server draws for an away player, but not for one who just came back", 
   const [away, here] = turn === 0 ? ["ann", "bob"] : ["bob", "ann"];
   assert.equal(getRoom(code, "net-away", away, 40_000).game.log.length, 0);
   assert.equal(getRoom(code, "net-away", here, 80_000).game.log[0].type, "draw");
+});
+
+test("a request for news returns on the first change, or after a second without one", async () => {
+  const code = openRoom("net-news", ["ann", "bob"], Date.now());
+  const { version } = getRoom(code, "net-news", "ann");
+  const timed = async (since) => {
+    const start = Date.now();
+    await waitForNews(code, "ann", since);
+    return Date.now() - start;
+  };
+  assert.ok((await timed(version)) >= 950);
+  assert.ok((await timed(version - 1)) < 50);
+  const waiting = timed(version);
+  setTimeout(() => actInRoom(code, "net-news", "bob", { type: "leave" }), 100);
+  assert.ok((await waiting) < 500);
+  assert.ok(getRoom(code, "net-news", "ann").version > version);
+  await waitForNews("AAAA", "ann", 0);
 });
 
 test("guessing codes is limited per network, but players keep their game", () => {

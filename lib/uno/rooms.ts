@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 import { isIPv6 } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { botAction } from "./bot.ts";
 import { clampChange, pairPoints } from "./elo.ts";
 import {
@@ -36,6 +37,9 @@ const MAX_ROOMS = 500;
 const MAX_ROOMS_PER_NETWORK = 20;
 const MAX_SPECTATORS = 50;
 const MAX_BAD_CODES_PER_MINUTE = 30;
+/** Longest wait of a request for news. Countdowns need an answer every second. */
+const HOLD_MS = 1000;
+const HOLD_STEP_MS = 50;
 /** No vowels, so codes never spell words. */
 const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
 
@@ -86,6 +90,8 @@ type Settings = {
 
 type Room = Settings & {
   code: string;
+  /** Goes up with every change, so clients can wait for news and drop stale answers. */
+  version: number;
   network: string;
   visibility: Visibility;
   rules: Rules;
@@ -126,6 +132,7 @@ export type OpenRoom = {
 export type RoomView =
   | {
       joined: false;
+      version: number;
       code: string;
       host: string;
       players: number;
@@ -134,6 +141,7 @@ export type RoomView =
     }
   | (Settings & {
       joined: true;
+      version: number;
       code: string;
       visibility: Visibility;
       rules: Rules;
@@ -368,8 +376,19 @@ function nextRound(room: Room, now: number) {
   }
 }
 
+/** Differs before and after every change that `settle` can make. */
+function pulse({ stage, players, spectators, game }: Room): string {
+  return [stage, players.length, spectators.length, game?.log.length, game?.paid].join();
+}
+
 /** Moves the room on after an action or as time passes. Rooms have no timers of their own. */
 function settle(room: Room, now: number) {
+  const before = pulse(room);
+  runClock(room, now);
+  if (pulse(room) !== before) room.version += 1;
+}
+
+function runClock(room: Room, now: number) {
   room.spectators = room.spectators.filter((player) => now - player.lastSeen <= LOBBY_DROP_MS);
 
   if (room.stage === "lobby") {
@@ -475,6 +494,7 @@ function viewRoom(room: Room, token: string | undefined, now: number): RoomView 
   if (!memberOf(room, token)) {
     return {
       joined: false,
+      version: room.version,
       code: room.code,
       host: room.players[host]?.name ?? "",
       players: room.players.filter((player) => !player.left).length,
@@ -486,6 +506,7 @@ function viewRoom(room: Room, token: string | undefined, now: number): RoomView 
   const timed = room.turnTimer && room.stage === "playing" && game && room.players[game.turn].botElo === null;
   return {
     joined: true,
+    version: room.version,
     code: room.code,
     visibility: room.visibility,
     maxPlayers: room.maxPlayers,
@@ -547,6 +568,7 @@ function openRoom(
   const opened: Room = {
     ...room,
     code,
+    version: 0,
     rated: false,
     stage: "lobby",
     spectators: [],
@@ -630,8 +652,23 @@ export function joinQueue(
     );
   }
   room.lastSeen = now;
+  room.version += 1;
   settle(room, now);
   return viewRoom(room, token, now);
+}
+
+/** Holds a request until the room is past this version, or until HOLD_MS is over. */
+export async function waitForNews(code: string, token: string | undefined, since: number) {
+  const room = store.rooms.get(code.toUpperCase());
+  if (!room) return;
+  const member = memberOf(room, token);
+  // Before settling, so a player who just came back is not treated as away.
+  if (member) member.lastSeen = room.lastSeen = Date.now();
+  const end = Date.now() + HOLD_MS;
+  while (room.version === since && Date.now() < end) {
+    await sleep(HOLD_STEP_MS);
+    settle(room, Date.now());
+  }
 }
 
 export function getRoom(
@@ -684,6 +721,7 @@ export function actInRoom(
 
   if (action.type === "join") {
     if (!memberOf(room, token)) join(room, token, action.name, member, now);
+    room.version += 1;
     return viewRoom(room, token, now);
   }
   if (!memberOf(room, token)) throw new RoomError(403, "You are not in this game.");
@@ -692,6 +730,7 @@ export function actInRoom(
   if (seat === -1) {
     if (action.type !== "leave") throw new RoomError(403, "You are watching. You play in the next round.");
     room.spectators = room.spectators.filter((player) => player.token !== token);
+    room.version += 1;
     if (isEmpty(room)) store.rooms.delete(room.code);
     return viewRoom(room, token, now);
   }
@@ -756,6 +795,7 @@ export function actInRoom(
       if (action.type !== "uno" && action.type !== "catch") room.movedAt = now;
     }
   }
+  room.version += 1;
   settle(room, now);
   if (isEmpty(room)) store.rooms.delete(room.code);
   return viewRoom(room, token, now);

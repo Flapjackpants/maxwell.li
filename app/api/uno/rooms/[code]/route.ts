@@ -10,7 +10,7 @@ import {
   MIN_HAND_SIZE,
   type Rules,
 } from "@/lib/uno/engine";
-import { actInRoom, getRoom, networkOf } from "@/lib/uno/rooms";
+import { actInRoom, getRoom, networkOf, waitForNews } from "@/lib/uno/rooms";
 import { lobbySize } from "../schemas";
 import { playerToken, roomResponse, signedInMember } from "../shared";
 
@@ -59,7 +59,10 @@ type Context = { params: Promise<{ code: string }> };
 export async function GET(request: NextRequest, { params }: Context) {
   const { code } = await params;
   const network = networkOf(request.headers.get("x-real-ip"));
-  return roomResponse(() => getRoom(code, network, playerToken(request)));
+  const token = playerToken(request);
+  const since = request.nextUrl.searchParams.get("since");
+  if (since !== null) await waitForNews(code, token, Number(since));
+  return roomResponse(() => getRoom(code, network, token));
 }
 
 export async function POST(request: NextRequest, { params }: Context) {
