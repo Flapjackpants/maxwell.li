@@ -1,0 +1,53 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { CARDS, COLORS, MAX_PLAYERS } from "@/lib/uno/engine";
+import { actInRoom, getRoom, networkOf } from "@/lib/uno/rooms";
+import { playerToken, roomResponse } from "../shared";
+
+const seat = z.number().int().min(0).max(MAX_PLAYERS - 1);
+
+const actionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("join"), name: z.string().trim().max(16) }),
+  z.object({
+    type: z.literal("rules"),
+    rules: z.object({
+      stackSame: z.boolean(),
+      fourOnTwo: z.boolean(),
+      counterDraws: z.boolean(),
+      sevenZero: z.boolean(),
+    }),
+  }),
+  z.object({ type: z.literal("start") }),
+  z.object({ type: z.literal("vote"), yes: z.boolean() }),
+  z.object({ type: z.literal("kick"), seat }),
+  z.object({ type: z.literal("leave") }),
+  z.object({
+    type: z.literal("play"),
+    card: z.number().int().min(0).max(CARDS.length - 1),
+    color: z.enum(COLORS).optional(),
+    target: seat.optional(),
+  }),
+  z.object({ type: z.literal("draw") }),
+  z.object({ type: z.literal("pass") }),
+  z.object({ type: z.literal("uno") }),
+  z.object({ type: z.literal("catch") }),
+]);
+
+type Context = { params: Promise<{ code: string }> };
+
+export async function GET(request: NextRequest, { params }: Context) {
+  const { code } = await params;
+  const network = networkOf(request.headers.get("x-real-ip"));
+  return roomResponse(() => getRoom(code, network, playerToken(request)));
+}
+
+export async function POST(request: NextRequest, { params }: Context) {
+  const { code } = await params;
+  const body = actionSchema.safeParse(await request.json().catch(() => null));
+  if (!body.success) {
+    return NextResponse.json({ error: "That move is not valid." }, { status: 400 });
+  }
+  const token = playerToken(request) ?? crypto.randomUUID();
+  const network = networkOf(request.headers.get("x-real-ip"));
+  return roomResponse(() => actInRoom(code, network, token, body.data), token);
+}
