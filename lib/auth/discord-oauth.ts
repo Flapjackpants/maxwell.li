@@ -19,14 +19,14 @@ function requireEnv(name: string): string {
   return value;
 }
 
-export function getDiscordAuthorizeUrl(state: string): string {
+export function getDiscordAuthorizeUrl(state: string, scope = "identify guilds"): string {
   const clientId = requireEnv("DISCORD_CLIENT_ID");
   const redirectUri = getDiscordRedirectUri();
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: "identify guilds",
+    scope,
     state,
   });
   return `https://discord.com/api/oauth2/authorize?${params}`;
