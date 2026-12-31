@@ -14,6 +14,7 @@ import {
   viewFor,
 } from "../lib/uno/engine.ts";
 import { botAction, chooseAction, quickAction } from "../lib/uno/bot.ts";
+import { cardCues, cuesFor } from "../lib/uno/cues.ts";
 import { clampChange, pairPoints } from "../lib/uno/elo.ts";
 import { checkPassword, hashPassword } from "../lib/uno/password.ts";
 import {
@@ -969,4 +970,63 @@ test("guessing codes is limited per network, but players keep their game", () =>
   assert.throws(() => getRoom(code, "net-guess", "eve", 1000), /Too many/);
   assert.equal(getRoom(code, "net-guess", "ann", 1000).joined, true);
   assert.equal(getRoom(code, "net-guess", "eve", 62_000).joined, false);
+});
+
+test("sounds follow what changed between two views, and never repeat", () => {
+  const game = setup({ hands: [["red draw2", "red 1", "red 2"], ["blue 1", "blue 2"], ["red 3", "red 4"]] });
+  const seats = [0, 1, 2, -1];
+  let views = seats.map((seat) => viewFor(game, seat));
+  const hear = () => {
+    const next = seats.map((seat) => viewFor(structuredClone(game), seat));
+    const cues = next.map((view, i) => cuesFor(views[i], view));
+    views = next;
+    return cues;
+  };
+  assert.deepEqual(cuesFor(null, views[0]), ["deal", "turn"]);
+  assert.deepEqual(hear(), [[], [], [], []]);
+
+  play(game, 0, 0);
+  // The player who tapped already heard the card.
+  assert.deepEqual(hear(), [[], ["slap", "draw2", "turn"], ["slap", "draw2"], ["slap", "draw2"]]);
+  assert.deepEqual(cuesFor(null, views[0]), [], "joining halfway is silent");
+
+  applyAction(game, 1, { type: "draw" }, seeded(9));
+  assert.deepEqual(hear(), [[], ["draw"], [], []]);
+  applyAction(game, 1, { type: "draw" }, seeded(9));
+  assert.deepEqual(hear(), [["draw", "draw"], ["draw"], ["draw", "draw", "turn"], ["draw", "draw"]]);
+
+  play(game, 2, 0);
+  hear();
+  applyAction(game, 0, { type: "catch" }, seeded(9));
+  assert.deepEqual(hear()[1], ["caught"]);
+});
+
+test("sounds for calling UNO early, winning, losing and a rematch", () => {
+  const game = setup({ hands: [["red 1", "red 2"], ["blue 1", "blue 2"]] });
+  const hear = (seat, act) => {
+    const prev = viewFor(structuredClone(game), seat);
+    act();
+    return cuesFor(prev, viewFor(game, seat));
+  };
+  assert.deepEqual(hear(0, () => applyAction(game, 0, { type: "uno" })), ["uno"]);
+  assert.deepEqual(hear(1, () => play(game, 0, 0)), ["slap", "uno", "turn"]);
+  game.turn = 0;
+  const before = [0, 1, -1].map((seat) => viewFor(structuredClone(game), seat));
+  play(game, 0, 0);
+  const heard = [0, 1, -1].map((seat, i) => cuesFor(before[i], viewFor(game, seat)));
+  assert.deepEqual(heard, [["win"], ["slap", "lose"], ["slap", "win"]]);
+  const rematch = newGame(2, DEFAULT_RULES, seeded(3), 1);
+  assert.deepEqual(cuesFor(viewFor(game, 0), viewFor(rematch, 0)), ["deal"]);
+});
+
+test("sets sound card by card, and long runs and long gaps are cut short", () => {
+  const ids = (name) => CARDS.flatMap((card, id) => (card.value === name ? [id] : []));
+  assert.deepEqual(cardCues(ids("7").slice(0, 3)), ["slap", "slap", "slap"]);
+  assert.deepEqual(cardCues(ids("wild4").slice(0, 2)), ["slap", "slap", "wild4"]);
+  const game = setup({ hands: [["red 1"], ["blue 1"]], turn: 1 });
+  const prev = viewFor(structuredClone(game), 0);
+  game.log.push({ type: "draw", seat: 1, count: 30 });
+  assert.equal(cuesFor(prev, viewFor(game, 0)).length, 12);
+  for (let i = 0; i < 20; i += 1) game.log.push({ type: "pass", seat: 1 });
+  assert.equal(cuesFor(prev, viewFor(game, 0)).length, 6);
 });
