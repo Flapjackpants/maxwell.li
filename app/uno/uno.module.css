@@ -263,10 +263,9 @@
   background: var(--panel-deep);
 }
 
-.rules {
+.rules fieldset {
   min-width: 0;
   margin: 0;
-  padding: 0;
   border: 0;
 }
 
@@ -299,15 +298,20 @@
   transition: transform 140ms;
 }
 
-.dropdown[open] summary svg {
+.dropdown[open] > summary svg {
   transform: rotate(180deg);
 }
 
-.dropdown .rules {
-  max-height: min(22rem, 50dvh);
-  padding: 0 var(--s-3);
+.rules {
+  max-height: min(28rem, 60dvh);
+  padding: 0 0 0 var(--s-3);
   overflow-y: auto;
   border-top: 2px solid var(--panel);
+}
+
+.rules fieldset {
+  padding: 0 var(--s-3);
+  border-left: 3px solid var(--panel);
 }
 
 .check {
@@ -318,7 +322,7 @@
   cursor: pointer;
 }
 
-.rules:disabled .check {
+.rules :disabled .check {
   cursor: default;
 }
 

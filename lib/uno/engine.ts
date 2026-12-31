@@ -2,26 +2,54 @@ export const COLORS = ["red", "yellow", "green", "blue"] as const;
 export type Color = (typeof COLORS)[number];
 export type Value =
   | "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
-  | "skip" | "reverse" | "draw2" | "wild" | "wild4";
+  | "skip" | "reverse" | "draw2" | "wild" | "wild4"
+  | "shuffle" | "swap" | "skipAll" | "discardAll" | "wild6" | "wild10" | "roulette";
 export type Card = { color: Color | null; value: Value };
 
-export const MAX_PLAYERS = 10;
+/** Lobbies without a limit stop here, so one room cannot overload the server. */
+export const MAX_PLAYERS = 100;
+const PLAYERS_PER_DECK = 10;
 const HAND_SIZE = 7;
 
 const PAIRED: Value[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "skip", "reverse", "draw2"];
 
-/** Every card in the 108-card deck. A card's id is its index here. */
+function wilds(value: Value, count: number): Card[] {
+  return Array.from({ length: count }, () => ({ color: null, value }));
+}
+
+/** Every face a deck can hold: the classic 108 cards, then the special ones that rules turn on. */
 export const CARDS: readonly Card[] = [
   ...COLORS.flatMap((color): Card[] => [
     { color, value: "0" },
     ...PAIRED.flatMap((value): Card[] => [{ color, value }, { color, value }]),
   ]),
-  ...Array.from({ length: 4 }, (): Card => ({ color: null, value: "wild" })),
-  ...Array.from({ length: 4 }, (): Card => ({ color: null, value: "wild4" })),
+  ...wilds("wild", 4),
+  ...wilds("wild4", 4),
+  ...wilds("shuffle", 2),
+  ...wilds("swap", 2),
+  ...COLORS.map((color): Card => ({ color, value: "skipAll" })),
+  ...COLORS.map((color): Card => ({ color, value: "discardAll" })),
+  ...wilds("wild6", 2),
+  ...wilds("wild10", 2),
+  ...wilds("roulette", 4),
 ];
+
+/** Large games use several decks, so a card's id is its face plus a multiple of the deck size. */
+export function cardOf(id: number): Card {
+  return CARDS[id % CARDS.length];
+}
+
+/** Cards the next player must draw for each kind of draw card. */
+const DRAW_SIZE = { draw2: 2, wild4: 4, wild6: 6, wild10: 10 } as const;
+type DrawKind = keyof typeof DRAW_SIZE;
+
+function isDrawCard(value: Value): value is DrawKind {
+  return value in DRAW_SIZE;
+}
 
 export type Rules = {
   stackSame: boolean;
+  /** A bigger draw card answers a smaller one. */
   fourOnTwo: boolean;
   counterDraws: boolean;
   sevenZero: boolean;
@@ -29,6 +57,17 @@ export type Rules = {
   sets: boolean;
   /** Players with nothing to play draw by themselves, and UNO is always called. */
   automatic: boolean;
+  /** Several +2s can go down in a single turn. Needs `sets`. */
+  drawTwoSets: boolean;
+  /** The last winner starts the rematch. */
+  winnerStarts: boolean;
+  shuffleHands: boolean;
+  swapHands: boolean;
+  skipEveryone: boolean;
+  discardAll: boolean;
+  wildSix: boolean;
+  wildTen: boolean;
+  colorRoulette: boolean;
 };
 
 export const DEFAULT_RULES: Rules = {
@@ -38,7 +77,34 @@ export const DEFAULT_RULES: Rules = {
   sevenZero: false,
   sets: false,
   automatic: false,
+  drawTwoSets: false,
+  winnerStarts: false,
+  shuffleHands: true,
+  swapHands: true,
+  skipEveryone: false,
+  discardAll: false,
+  wildSix: false,
+  wildTen: false,
+  colorRoulette: false,
 };
+
+const CARD_RULES: Partial<Record<Value, keyof Rules>> = {
+  shuffle: "shuffleHands",
+  swap: "swapHands",
+  skipAll: "skipEveryone",
+  discardAll: "discardAll",
+  wild6: "wildSix",
+  wild10: "wildTen",
+  roulette: "colorRoulette",
+};
+
+/** The id of every card that these rules put in the game. */
+export function cardsInPlay(rules: Rules, decks: number): number[] {
+  return Array.from({ length: decks * CARDS.length }, (_, id) => id).filter((id) => {
+    const rule = CARD_RULES[cardOf(id).value];
+    return rule === undefined || rules[rule];
+  });
+}
 
 export type GameEvent =
   | { type: "play"; seat: number; cards: number[]; color: Color }
@@ -48,6 +114,9 @@ export type GameEvent =
   | { type: "caught"; seat: number; by: number }
   | { type: "swap"; seat: number; target: number }
   | { type: "rotate"; seat: number }
+  | { type: "shuffle"; seat: number }
+  | { type: "dump"; seat: number; count: number }
+  | { type: "roulette"; seat: number; color: Color }
   | { type: "left"; seat: number };
 
 /** What a seat could not play when it last drew, and how many cards it has gained since. */
@@ -55,6 +124,7 @@ type Stuck = { color: Color; value: Value; fresh: number };
 
 export type Game = {
   rules: Rules;
+  decks: number;
   hands: number[][];
   /** The next card to draw is the last one. */
   deck: number[];
@@ -64,7 +134,11 @@ export type Game = {
   turn: number;
   direction: 1 | -1;
   pending: number;
-  pendingKind: "draw2" | "wild4" | null;
+  pendingKind: DrawKind | null;
+  /** The current player started drawing a penalty and can no longer answer it. */
+  paying: boolean;
+  /** Color Roulette: the current player picks a color, then draws until it shows up. */
+  roulette: Color | "choose" | null;
   /** The playable card the current player just drew and must play or keep. */
   drawn: number | null;
   /** The seat that called UNO ahead of playing its second-last card. */
@@ -79,7 +153,8 @@ export type Game = {
   log: GameEvent[];
 };
 
-const VISIBLE_EVENTS = 6;
+/** Enough for every draw between two polls. */
+const VISIBLE_EVENTS = 24;
 
 /** Everything one seat is allowed to see. */
 export type View = Omit<Game, "hands" | "deck"> & {
@@ -87,11 +162,14 @@ export type View = Omit<Game, "hands" | "deck"> & {
   hand: number[];
   counts: number[];
   deckCount: number;
+  /** Events since the start, so a client can tell which ones in the log are new. */
+  eventCount: number;
 };
 
 /** `then` lists the rest of a set, in the order it lands on the card. */
 export type TurnAction =
   | { type: "play"; card: number; then?: number[]; color?: Color; target?: number }
+  | { type: "roulette"; color: Color }
   | { type: "draw" }
   | { type: "pass" };
 export type Action = TurnAction | { type: "uno" } | { type: "catch" };
@@ -107,24 +185,33 @@ export function shuffle<T>(items: T[], rng: Rng): T[] {
 }
 
 function isNumber(card: number): boolean {
-  return /^\d$/.test(CARDS[card].value);
+  return /^\d$/.test(cardOf(card).value);
 }
 
-export function newGame(players: number, rules: Rules, rng: Rng = Math.random): Game {
-  const deck = shuffle(CARDS.map((_, id) => id), rng);
+export function newGame(
+  players: number,
+  rules: Rules,
+  rng: Rng = Math.random,
+  starter = Math.floor(rng() * players),
+): Game {
+  const decks = Math.ceil(players / PLAYERS_PER_DECK);
+  const deck = shuffle(cardsInPlay(rules, decks), rng);
   const hands = Array.from({ length: players }, () => deck.splice(-HAND_SIZE));
   const firstIndex = deck.findIndex(isNumber);
   const [first] = deck.splice(firstIndex, 1);
   const game: Game = {
     rules: { ...rules },
+    decks,
     hands,
     deck,
     discard: [first],
-    color: CARDS[first].color!,
-    turn: Math.floor(rng() * players),
+    color: cardOf(first).color!,
+    turn: starter,
     direction: 1,
     pending: 0,
     pendingKind: null,
+    paying: false,
+    roulette: null,
     drawn: null,
     called: null,
     exposed: null,
@@ -138,14 +225,17 @@ export function newGame(players: number, rules: Rules, rng: Rng = Math.random): 
   return game;
 }
 
+/** Seat -1 is a spectator, who sees no hand at all. */
 export function viewFor(game: Game, seat: number): View {
   const { hands, deck, ...open } = game;
   return {
     ...open,
     drawn: game.turn === seat ? game.drawn : null,
+    revealed: seat === -1 ? hands.map(() => []) : game.revealed,
     log: game.log.slice(-VISIBLE_EVENTS),
+    eventCount: game.log.length,
     seat,
-    hand: hands[seat],
+    hand: hands[seat] ?? [],
     counts: hands.map((hand) => hand.length),
     deckCount: deck.length,
   };
@@ -153,26 +243,38 @@ export function viewFor(game: Game, seat: number): View {
 
 type Table = Pick<
   Game,
-  "rules" | "discard" | "color" | "pending" | "pendingKind" | "drawn"
+  "rules" | "discard" | "color" | "pending" | "pendingKind" | "paying" | "roulette" | "drawn"
 >;
 
 /** Whether the current player may play this card now. */
 export function canPlay(table: Table, card: number): boolean {
-  const { color, value } = CARDS[card];
+  const { color, value } = cardOf(card);
+  if (table.paying || table.roulette) return false;
   if (table.drawn !== null && table.drawn !== card) return false;
   if (table.pending > 0) {
     if (value === "skip" || value === "reverse") return table.rules.counterDraws;
     if (value === table.pendingKind) return table.rules.stackSame;
-    return value === "wild4" && table.pendingKind === "draw2" && table.rules.fourOnTwo;
+    return (
+      table.rules.fourOnTwo && isDrawCard(value) &&
+      DRAW_SIZE[value] > DRAW_SIZE[table.pendingKind!]
+    );
   }
-  const top = CARDS[table.discard[table.discard.length - 1]];
+  const top = cardOf(table.discard[table.discard.length - 1]);
   return color === null || color === table.color || value === top.value;
 }
 
 /** Other cards in the hand that can join this one in a set. */
 export function setMates(rules: Rules, hand: number[], card: number): number[] {
-  if (!rules.sets || !isNumber(card)) return [];
-  return hand.filter((id) => id !== card && CARDS[id].value === CARDS[card].value);
+  const { value } = cardOf(card);
+  if (!rules.sets || !(isNumber(card) || (value === "draw2" && rules.drawTwoSets))) return [];
+  return hand.filter((id) => id !== card && cardOf(id).value === value);
+}
+
+/** The cards that Discard All takes along. */
+function dumpedWith(hand: number[], card: number): number[] {
+  const { color, value } = cardOf(card);
+  if (value !== "discardAll") return [];
+  return hand.filter((id) => id !== card && cardOf(id).color === color);
 }
 
 /** Whether the current player can get down to one card with this turn. */
@@ -180,17 +282,27 @@ export function canReachOne(table: Table, hand: number[]): boolean {
   if (hand.length === 2) return true;
   return hand.some(
     (card) =>
-      canPlay(table, card) && setMates(table.rules, hand, card).length + 1 >= hand.length - 1,
+      canPlay(table, card) &&
+      setMates(table.rules, hand, card).length + dumpedWith(hand, card).length + 1 >=
+        hand.length - 1,
   );
 }
 
-/** Seats a 7 can swap with, or none when this play does not swap. */
+/** Whether playing this card means picking a color. Color Roulette leaves that to its victim. */
+export function needsColor(card: number): boolean {
+  const { color, value } = cardOf(card);
+  return color === null && value !== "roulette";
+}
+
+/** Seats a 7 or a Swap Hands can swap with, or none when this play does not swap. */
 export function swapTargets(
   view: Pick<View, "rules" | "gone" | "hand" | "seat">,
   card: number,
   played = 1,
 ): number[] {
-  if (!view.rules.sevenZero || CARDS[card].value !== "7" || view.hand.length <= played) return [];
+  const { value } = cardOf(card);
+  const swaps = value === "swap" || (value === "7" && view.rules.sevenZero);
+  if (!swaps || view.hand.length <= played) return [];
   return view.gone.flatMap((gone, seat) => (gone || seat === view.seat ? [] : [seat]));
 }
 
@@ -200,10 +312,11 @@ export function swapTargets(
  */
 export function turnActions(view: View): TurnAction[] {
   if (view.turn !== view.seat || view.winner !== null) return [];
+  if (view.roulette === "choose") return COLORS.map((color) => ({ type: "roulette", color }));
   const actions: TurnAction[] = [];
   const faces = new Set<string>();
   for (const last of view.hand) {
-    const { color, value } = CARDS[last];
+    const { color, value } = cardOf(last);
     const mates = setMates(view.rules, view.hand, last);
     const card = mates.find((id) => canPlay(view, id));
     if (card === undefined || faces.has(`set ${color}${value}`)) continue;
@@ -214,17 +327,15 @@ export function turnActions(view: View): TurnAction[] {
     for (const target of targets) actions.push({ type: "play", card, then, target });
   }
   for (const card of view.hand) {
-    const { color, value } = CARDS[card];
+    const { color, value } = cardOf(card);
     const face = `${color}${value}`;
     if (faces.has(face) || !canPlay(view, card)) continue;
     faces.add(face);
     const targets = swapTargets(view, card);
-    if (color === null) {
-      for (const choice of COLORS) actions.push({ type: "play", card, color: choice });
-    } else if (targets.length > 0) {
-      for (const target of targets) actions.push({ type: "play", card, target });
-    } else {
-      actions.push({ type: "play", card });
+    const colors = needsColor(card) ? COLORS : [undefined];
+    for (const choice of colors) {
+      if (targets.length === 0) actions.push({ type: "play", card, color: choice });
+      for (const target of targets) actions.push({ type: "play", card, color: choice, target });
     }
   }
   actions.push(view.drawn === null ? { type: "draw" } : { type: "pass" });
@@ -260,20 +371,35 @@ function give(game: Game, seat: number, count: number, rng: Rng): number[] {
   return cards;
 }
 
-/** A player who cannot answer a pending draw takes it and loses the turn. */
-function takePenalty(game: Game, rng: Rng) {
-  const seat = game.turn;
-  const cards = give(game, seat, game.pending, rng);
-  game.log.push({ type: "draw", seat, count: cards.length });
+function clearDebt(game: Game) {
   game.pending = 0;
   game.pendingKind = null;
+  game.paying = false;
+  game.roulette = null;
+}
+
+/** Draws one card of a penalty. The turn passes once the whole penalty is paid. */
+function payOne(game: Game, rng: Rng) {
+  const seat = game.turn;
+  const cards = give(game, seat, 1, rng);
+  game.log.push({ type: "draw", seat, count: cards.length });
+  game.paying = true;
+  let done = cards.length === 0;
+  if (game.roulette) {
+    done ||= cardOf(cards[0]).color === game.roulette;
+  } else {
+    game.pending -= 1;
+    done ||= game.pending === 0;
+  }
+  if (!done) return;
+  clearDebt(game);
   advance(game, 1);
 }
 
 /** Draws one card for the current player. The turn passes unless that card can be played. */
 function drawOne(game: Game, rng: Rng): number {
   const seat = game.turn;
-  const { value } = CARDS[game.discard[game.discard.length - 1]];
+  const { value } = cardOf(game.discard[game.discard.length - 1]);
   const cards = give(game, seat, 1, rng);
   const playable = cards.length > 0 && canPlay(game, cards[0]);
   game.stuck[seat] = { color: game.color, value, fresh: playable ? 1 : 0 };
@@ -283,15 +409,17 @@ function drawOne(game: Game, rng: Rng): number {
   return cards.length;
 }
 
-/** Takes the draws a player has no say in, until somebody has a decision to make. */
+/** With automatic draws, takes every draw a player has no say in until there is a decision to make. */
 function settleTurn(game: Game, rng: Rng) {
+  if (!game.rules.automatic) return;
   let emptyDraws = 0;
   while (game.winner === null && !game.hands[game.turn].some((card) => canPlay(game, card))) {
-    if (game.pending > 0) {
-      takePenalty(game, rng);
+    if (game.roulette === "choose") return;
+    if (game.pending > 0 || game.roulette) {
+      payOne(game, rng);
     } else {
       // With every card in someone's hand, automatic draws would go around forever.
-      if (!game.rules.automatic || emptyDraws >= activeSeats(game).length) return;
+      if (emptyDraws >= activeSeats(game).length) return;
       emptyDraws = drawOne(game, rng) === 0 ? emptyDraws + 1 : 0;
     }
   }
@@ -310,6 +438,22 @@ function moveHands(game: Game, from: number[], to: number[]) {
   }
 }
 
+/** Collects every hand, shuffles them together and deals them out from the next player on. */
+function shuffleHands(game: Game, rng: Rng) {
+  const seats = activeSeats(game);
+  const start = seats.indexOf(game.turn);
+  const cards = shuffle(seats.flatMap((seat) => game.hands[seat]), rng);
+  for (const seat of seats) {
+    game.hands[seat] = [];
+    game.stuck[seat] = null;
+    game.revealed[seat] = [];
+  }
+  cards.forEach((card, i) => {
+    const step = (start + game.direction * (i + 1)) % seats.length;
+    game.hands[seats[(step + seats.length) % seats.length]].push(card);
+  });
+}
+
 function playCard(
   game: Game,
   seat: number,
@@ -326,8 +470,10 @@ function playCard(
     return "Those cards cannot be played together.";
   }
 
-  const { value } = CARDS[card];
-  const nextColor = CARDS[cards[cards.length - 1]].color ?? action.color;
+  const { value } = cardOf(card);
+  const nextColor = needsColor(card)
+    ? action.color
+    : (cardOf(cards[cards.length - 1]).color ?? game.color);
   if (!nextColor) return "Pick a color.";
 
   const targets = swapTargets({ rules: game.rules, gone: game.gone, hand, seat }, card, cards.length);
@@ -339,23 +485,26 @@ function playCard(
   const calledUno = game.called === seat;
   const countering = game.pending > 0;
   const stuck = game.stuck[seat];
-  for (const id of cards) {
-    const { color } = CARDS[id];
+  const dumped = dumpedWith(hand, card);
+  const used = [...dumped, ...cards];
+  for (const id of used) {
+    const face = cardOf(id);
     if (
       stuck && stuck.fresh > 0 &&
-      (color === null || color === stuck.color || value === stuck.value)
+      (face.color === null || face.color === stuck.color || face.value === stuck.value)
     ) {
       stuck.fresh -= 1;
     }
     hand.splice(hand.indexOf(id), 1);
   }
-  game.revealed[seat] = game.revealed[seat].filter((id) => !cards.includes(id));
-  game.discard.push(...cards);
+  game.revealed[seat] = game.revealed[seat].filter((id) => !used.includes(id));
+  game.discard.push(...used);
   game.color = nextColor;
   game.drawn = null;
   game.called = null;
   game.exposed = null;
   game.log.push({ type: "play", seat, cards, color: nextColor });
+  if (dumped.length > 0) game.log.push({ type: "dump", seat, count: dumped.length });
 
   if (hand.length === 0) {
     game.winner = seat;
@@ -364,14 +513,16 @@ function playCard(
 
   let steps = 1;
   if (value === "skip" && !countering) steps = 2;
+  if (value === "skipAll") steps = 0;
   if (value === "reverse") {
     game.direction = game.direction === 1 ? -1 : 1;
     if (!countering && activeSeats(game).length === 2) steps = 2;
   }
-  if (value === "draw2" || value === "wild4") {
-    game.pending += value === "draw2" ? 2 : 4;
+  if (isDrawCard(value)) {
+    game.pending += DRAW_SIZE[value] * cards.length;
     game.pendingKind = value;
   }
+  if (value === "roulette") game.roulette = "choose";
   if (targets.length > 0) {
     moveHands(game, [seat, target!], [target!, seat]);
     game.log.push({ type: "swap", seat, target: target! });
@@ -383,7 +534,11 @@ function playCard(
     game.log.push({ type: "rotate", seat });
   }
 
-  if (game.hands[seat].length === 1) {
+  if (value === "shuffle") {
+    shuffleHands(game, rng);
+    game.log.push({ type: "shuffle", seat });
+  } else if (game.hands[seat].length === 1) {
+    // Nobody can foresee what a shuffle deals them, so it never leaves anyone open to a catch.
     if (calledUno || game.rules.automatic) game.log.push({ type: "uno", seat });
     else game.exposed = seat;
   }
@@ -427,6 +582,16 @@ export function applyAction(
   if (game.turn !== seat) return "It is not your turn.";
   if (action.type === "play") return playCard(game, seat, action, rng);
 
+  if (action.type === "roulette") {
+    if (game.roulette !== "choose") return "There is no color to pick.";
+    game.roulette = game.color = action.color;
+    game.exposed = null;
+    game.log.push({ type: "roulette", seat, color: action.color });
+    settleTurn(game, rng);
+    return null;
+  }
+  if (game.roulette === "choose") return "Pick a color first.";
+
   if (action.type === "pass") {
     if (game.drawn === null) return "Draw a card first.";
     game.drawn = null;
@@ -441,7 +606,7 @@ export function applyAction(
   if (game.drawn !== null) return "Play the card you drew, or keep it.";
   game.called = null;
   game.exposed = null;
-  if (game.pending > 0) takePenalty(game, rng);
+  if (game.pending > 0 || game.roulette) payOne(game, rng);
   else drawOne(game, rng);
   settleTurn(game, rng);
   return null;
@@ -466,6 +631,7 @@ export function removePlayer(game: Game, seat: number, rng: Rng = Math.random) {
   if (game.turn === seat) {
     game.drawn = null;
     game.called = null;
+    clearDebt(game);
     advance(game, 1);
     settleTurn(game, rng);
   }

@@ -1,25 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { CARDS, COLORS, MAX_PLAYERS } from "@/lib/uno/engine";
+import { CARDS, COLORS, DEFAULT_RULES, MAX_PLAYERS, type Rules } from "@/lib/uno/engine";
 import { actInRoom, getRoom, networkOf } from "@/lib/uno/rooms";
 import { playerToken, roomResponse } from "../shared";
 
 const seat = z.number().int().min(0).max(MAX_PLAYERS - 1);
 
-const card = z.number().int().min(0).max(CARDS.length - 1);
+const card = z.number().int().min(0).max((CARDS.length * MAX_PLAYERS) / 10 - 1);
+
+const rules = z.object(
+  Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, z.boolean()])),
+) as unknown as z.ZodType<Rules>;
 
 const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("join"), name: z.string().trim().max(16) }),
   z.object({
     type: z.literal("rules"),
-    rules: z.object({
-      stackSame: z.boolean(),
-      fourOnTwo: z.boolean(),
-      counterDraws: z.boolean(),
-      sevenZero: z.boolean(),
-      sets: z.boolean(),
-      automatic: z.boolean(),
-    }),
+    rules,
   }),
   z.object({ type: z.literal("start") }),
   z.object({ type: z.literal("vote"), yes: z.boolean() }),
@@ -28,10 +25,11 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("play"),
     card,
-    then: z.array(card).max(7).optional(),
+    then: z.array(card).max(100).optional(),
     color: z.enum(COLORS).optional(),
     target: seat.optional(),
   }),
+  z.object({ type: z.literal("roulette"), color: z.enum(COLORS) }),
   z.object({ type: z.literal("draw") }),
   z.object({ type: z.literal("pass") }),
   z.object({ type: z.literal("uno") }),

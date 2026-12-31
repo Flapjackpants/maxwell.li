@@ -6,8 +6,9 @@ import { MotionConfig, motion, useAnimate, useReducedMotion } from "framer-motio
 import {
   canPlay,
   canReachOne,
-  CARDS,
+  cardOf,
   COLORS,
+  needsColor,
   setMates,
   swapTargets,
   type Action,
@@ -42,13 +43,22 @@ function shoutFor(event: GameEvent | undefined): string | null {
       return "Swap!";
     case "rotate":
       return "Rotate!";
+    case "shuffle":
+      return "Shuffle!";
+    case "dump":
+      return "Dump!";
+    case "roulette":
+      return "Roulette!";
     case "play": {
       if (event.cards.length > 1) return `Set x${event.cards.length}!`;
-      const { value } = CARDS[event.cards[0]];
+      const { value } = cardOf(event.cards[0]);
       if (value === "skip") return "Skip!";
       if (value === "reverse") return "Reverse!";
       if (value === "draw2") return "+2";
       if (value === "wild4") return "+4";
+      if (value === "wild6") return "+6";
+      if (value === "wild10") return "+10";
+      if (value === "skipAll") return "Skip all!";
       return null;
     }
     default:
@@ -79,6 +89,8 @@ export function UnoTable({
   const [picks, setPicks] = useState<number[]>([]);
   /** False while a set is still being put together. */
   const [ready, setReady] = useState(false);
+  /** The color already picked for a card that still needs a player to swap with. */
+  const [pickedColor, setPickedColor] = useState<Color | null>(null);
   const [table, animate] = useAnimate<HTMLDivElement>();
   const reducedMotion = useReducedMotion();
   const over = view.winner !== null;
@@ -110,6 +122,8 @@ export function UnoTable({
   const choosing =
     picks.some(playable) && picks.every((card) => view.hand.includes(card)) ? picks : [];
   const building = choosing.length > 0 && !ready;
+  const spinning = myTurn && view.roulette === "choose";
+  const askColor = choosing.length > 0 && needsColor(choosing[0]) && pickedColor === null;
   const targets = choosing.length > 0 ? swapTargets(view, choosing[0], choosing.length) : [];
   const canJoin = (card: number) =>
     building && (choosing.includes(card) || setMates(view.rules, view.hand, choosing[0]).includes(card));
@@ -127,9 +141,10 @@ export function UnoTable({
 
   /** Plays the cards, or asks for the color or player they still need. */
   function play(cards: number[]) {
-    if (CARDS[cards[0]].color === null || swapTargets(view, cards[0], cards.length).length > 1) {
+    if (needsColor(cards[0]) || swapTargets(view, cards[0], cards.length).length > 1) {
       setPicks(cards);
       setReady(true);
+      setPickedColor(null);
     } else {
       submit(cards);
     }
@@ -146,6 +161,12 @@ export function UnoTable({
     }
   }
 
+  function pickColor(color: Color) {
+    if (spinning) onAction({ type: "roulette", color });
+    else if (targets.length > 1) setPickedColor(color);
+    else submit(choosing, { color });
+  }
+
   function moveEarlier(index: number) {
     const next = [...choosing];
     [next[index - 1], next[index]] = [next[index], next[index - 1]];
@@ -156,7 +177,7 @@ export function UnoTable({
     const who = nameOf(event.seat);
     switch (event.type) {
       case "play":
-        return `${who} played ${event.cards.map(cardName).join(", ")}${CARDS[event.cards[0]].color ? "" : ` and chose ${COLOR_NAMES[event.color]}`}`;
+        return `${who} played ${event.cards.map(cardName).join(", ")}${!needsColor(event.cards[0]) ? "" : ` and chose ${COLOR_NAMES[event.color]}`}`;
       case "draw":
         return `${who} drew ${event.count === 1 ? "a card" : `${event.count} cards`}`;
       case "pass":
@@ -169,14 +190,23 @@ export function UnoTable({
         return `${who} swapped hands with ${event.target === view.seat ? "you" : nameOf(event.target)}`;
       case "rotate":
         return "Every hand moved along";
+      case "shuffle":
+        return "All hands were shuffled";
+      case "dump":
+        return `${who} dropped ${event.count} more`;
+      case "roulette":
+        return `${who} chose ${COLOR_NAMES[event.color]} and draws until it shows up`;
       case "left":
         return `${who} left`;
     }
   }
 
+  const canAnswer = view.hand.some((card) => canPlay(view, card));
   let status = `${nameOf(view.turn)}’s turn`;
   if (view.winner !== null) status = view.winner === view.seat ? "You win!" : `${nameOf(view.winner)} wins!`;
-  else if (myTurn && view.pending > 0) status = `Answer it, or draw ${view.pending}`;
+  else if (spinning) status = "Pick a color to draw for";
+  else if (myTurn && view.roulette) status = `Draw until you get ${COLOR_NAMES[view.color]}`;
+  else if (myTurn && view.pending > 0) status = canAnswer ? `Answer it, or draw ${view.pending}` : `Draw ${view.pending}`;
   else if (myTurn && view.drawn !== null) status = `You drew ${cardName(view.drawn)}. Play it?`;
   else if (myTurn) status = "Your turn";
 
@@ -341,7 +371,7 @@ export function UnoTable({
                     </div>
                   </div>
                 )}
-                {choosing.length === 0 && (
+                {choosing.length === 0 && !spinning && (
                   <div className={styles.actions} data-automatic={view.rules.automatic}>
                     <button type="button" className={styles.btn} data-tone="blue" disabled={busy || !myTurn} onClick={drawOrKeep}>
                       {view.drawn !== null ? "Keep" : myTurn && view.pending > 0 ? `Draw ${view.pending}` : "Draw"}
@@ -363,22 +393,22 @@ export function UnoTable({
                     )}
                   </div>
                 )}
-                {choosing.length > 0 && ready && (
-                  <div role="group" aria-label={targets.length > 0 ? "Swap hands with" : "Pick a color"}>
-                    <p>{targets.length > 0 ? "Swap hands with" : "Pick a color"}</p>
+                {((choosing.length > 0 && ready) || spinning) && (
+                  <div role="group" aria-label={askColor || spinning ? "Pick a color" : "Swap hands with"}>
+                    <p>{askColor || spinning ? "Pick a color" : "Swap hands with"}</p>
                     <div className={styles.choices}>
-                      {targets.length > 0
+                      {!askColor && !spinning
                         ? targets.map((seat) => (
-                            <button key={seat} type="button" className={styles.btn} data-tone="blue" onClick={() => submit(choosing, { target: seat })}>
+                            <button key={seat} type="button" className={styles.btn} data-tone="blue" onClick={() => submit(choosing, { color: pickedColor ?? undefined, target: seat })}>
                               {players[seat].name} ({view.counts[seat]})
                             </button>
                           ))
                         : COLORS.map((color) => (
-                            <button key={color} type="button" className={styles.btn} data-color={color} onClick={() => submit(choosing, { color })}>
+                            <button key={color} type="button" className={styles.btn} data-color={color} disabled={busy} onClick={() => pickColor(color)}>
                               {COLOR_NAMES[color]}
                             </button>
                           ))}
-                      <button type="button" className={styles.btn} onClick={() => setPicks([])}>Cancel</button>
+                      {!spinning && <button type="button" className={styles.btn} onClick={() => setPicks([])}>Cancel</button>}
                     </div>
                   </div>
                 )}

@@ -1,5 +1,5 @@
-import { ArrowLeftRight, Ban } from "lucide-react";
-import { CARDS, type Color, type Value } from "@/lib/uno/engine";
+import { ArrowLeftRight, Ban, CircleOff, Dices, Handshake, Layers, Shuffle } from "lucide-react";
+import { cardOf, type Color, type Value } from "@/lib/uno/engine";
 import styles from "./uno.module.css";
 
 export const COLOR_NAMES: Record<Color, string> = {
@@ -15,10 +15,17 @@ const VALUE_NAMES: Partial<Record<Value, string>> = {
   draw2: "+2",
   wild: "Wild",
   wild4: "Wild +4",
+  shuffle: "Shuffle Hands",
+  swap: "Swap Hands",
+  skipAll: "Skip Everyone",
+  discardAll: "Discard All",
+  wild6: "Wild +6",
+  wild10: "Wild +10",
+  roulette: "Color Roulette",
 };
 
 export function cardName(card: number): string {
-  const { color, value } = CARDS[card];
+  const { color, value } = cardOf(card);
   const name = VALUE_NAMES[value] ?? value;
   return color ? `${COLOR_NAMES[color]} ${name}` : name;
 }
@@ -28,13 +35,20 @@ function Symbol({ value }: { value: Value }) {
   if (value === "reverse") return <ArrowLeftRight />;
   if (value === "draw2") return "+2";
   if (value === "wild4") return "+4";
+  if (value === "wild6") return "+6";
+  if (value === "wild10") return "+10";
+  if (value === "shuffle") return <Shuffle />;
+  if (value === "swap") return <Handshake />;
+  if (value === "skipAll") return <CircleOff />;
+  if (value === "discardAll") return <Layers />;
+  if (value === "roulette") return <Dices />;
   if (value === "wild") return "★";
   return value;
 }
 
 /** The corner carries the value and a color letter, so overlapped cards stay readable. */
 export function CardFace({ card }: { card: number }) {
-  const { color, value } = CARDS[card];
+  const { color, value } = cardOf(card);
   return (
     <span className={styles.face} data-color={color ?? "wild"} aria-hidden="true">
       <span className={styles.corner}>

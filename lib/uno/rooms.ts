@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { isIPv6 } from "node:net";
 import {
   applyAction,
+  COLORS,
   DEFAULT_RULES,
   MAX_PLAYERS,
   newGame,
@@ -138,6 +139,12 @@ function startGame(room: Room) {
   for (const player of room.players) player.vote = null;
 }
 
+/** The least a player can do with their turn. */
+function playForAbsent(game: Game) {
+  if (game.roulette === "choose") applyAction(game, game.turn, { type: "roulette", color: pick(COLORS) });
+  else applyAction(game, game.turn, { type: game.drawn === null ? "draw" : "pass" });
+}
+
 /** Moves the room on after an action or as time passes. Rooms have no timers of their own. */
 function settle(room: Room, now: number) {
   if (room.stage === "lobby") {
@@ -148,7 +155,7 @@ function settle(room: Room, now: number) {
   if (room.stage === "playing" && game) {
     const someoneHere = room.players.some((player) => !player.left && !isAway(player, now));
     if (game.winner === null && someoneHere && isAway(room.players[game.turn], now)) {
-      applyAction(game, game.turn, { type: game.drawn === null ? "draw" : "pass" });
+      playForAbsent(game);
     }
     if (game.winner !== null) {
       room.players[game.winner].wins += 1;
