@@ -4,8 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { Color } from "@/lib/uno/engine";
 import type { RoomAction, RoomView } from "@/lib/uno/rooms";
+import { Choice, LOBBY_SIZES } from "./Choice";
+import { Modal } from "./Modal";
 import { NameField, saveName } from "./NameField";
 import { RuleToggles } from "./RuleToggles";
+import type { Queue } from "./UnoClient";
 import { UnoTable } from "./UnoTable";
 import styles from "./uno.module.css";
 
@@ -124,12 +127,16 @@ function useWakeLock(active: boolean) {
 
 export function UnoRoom({
   code,
+  signedIn,
   onTint,
   onExit,
+  onQueue,
 }: {
   code: string;
+  signedIn: boolean;
   onTint: (color: Color | null) => void;
   onExit: () => void;
+  onQueue: Queue;
 }) {
   const { room, ended, error, offline, busy, send } = useRoom(code);
   useWakeLock(room?.joined === true && room.stage === "playing");
@@ -147,27 +154,35 @@ export function UnoRoom({
   const reconnecting = offline && <p role="status" className={styles.error}>No connection. Trying again…</p>;
 
   if (!room.joined) {
+    const locked = room.needsAccount && !signedIn;
     return (
       <div className={styles.menu}>
-        <h1 className={styles.title}>{room.host}’s game</h1>
+        <h1 className={styles.title}>{room.host ? `${room.host}’s game` : `Game ${code}`}</h1>
         {reconnecting}
-        {room.canJoin ? (
+        {room.entry === "none" ? (
+          <p>This game is full, or it is not open to join.</p>
+        ) : locked ? (
+          <p>ELO counts in this game. Sign in on the UNO menu, then open this link again.</p>
+        ) : (
           <section>
-<form
+            <form
               className={styles.panel}
               onSubmit={(event) => {
                 event.preventDefault();
-                send({ type: "join", name: saveName(new FormData(event.currentTarget)) });
+                send({ type: "join", name: signedIn ? "" : saveName(new FormData(event.currentTarget)) });
               }}
             >
-              <p>{room.players} {room.players === 1 ? "player" : "players"} waiting</p>
-              <NameField />
+              <p>
+                {room.players} {room.players === 1 ? "player" : "players"}{" "}
+                {room.entry === "play" ? "waiting" : "in a round. Watch now, play in the next one."}
+              </p>
+              {!signedIn && <NameField />}
               {error && <p role="alert" className={styles.error}>{error}</p>}
-              <button type="submit" className={styles.btn} data-tone="orange" disabled={busy}>Join</button>
+              <button type="submit" className={styles.btn} data-tone="orange" disabled={busy}>
+                {room.entry === "play" ? "Join" : "Watch"}
+              </button>
             </form>
           </section>
-        ) : (
-          <p>This game is full, or it is running without you.</p>
         )}
         <button type="button" className={styles.btn} onClick={onExit}>Back to menu</button>
       </div>
@@ -175,56 +190,90 @@ export function UnoRoom({
   }
 
   async function leave() {
-    const running = room?.joined && room.stage === "playing";
-    if (running && !window.confirm("Leave this game? You cannot come back to it.")) return;
+    if (room?.joined && room.stage === "playing" && room.seat !== -1) {
+      const cost = room.rated ? "It counts as a loss, and you" : "You";
+      if (!window.confirm(`Leave this game? ${cost} cannot come back to this round.`)) return;
+    }
     await send({ type: "leave" });
     onExit();
   }
 
   if (room.stage === "lobby" || !room.game) {
-    return (
-      <Lobby room={room} busy={busy} error={error} send={send} onLeave={leave}>
-        {reconnecting}
-      </Lobby>
+    return room.queue ? (
+      <QueueScreen room={room} busy={busy} onLeave={leave}>{reconnecting}</QueueScreen>
+    ) : (
+      <Lobby room={room} busy={busy} error={error} send={send} onLeave={leave}>{reconnecting}</Lobby>
     );
   }
 
   return (
     <>
       {reconnecting}
-      <UnoTable view={room.game} players={room.players} busy={busy} error={error} onAction={send} onTint={onTint}>
-        <Rematch room={room} busy={busy} send={send} />
+      <Modal label="Menu" title="Game menu" className={styles.gameMenu}>
+        {!room.queue && <Invite room={room} />}
+        <PlayerList room={room} busy={busy} send={send} />
+        {room.spectators > 0 && <p>{room.spectators} watching</p>}
+        <button type="button" className={styles.btn} data-tone="red" onClick={leave}>
+          {room.stage === "playing" && room.seat !== -1 ? "Leave game" : "Back to menu"}
+        </button>
+      </Modal>
+      <UnoTable
+        view={room.game}
+        players={room.players}
+        turnSecondsLeft={room.turnSecondsLeft}
+        busy={busy}
+        error={error}
+        onAction={send}
+        onTint={onTint}
+      >
+        <Results room={room} busy={busy} error={error} send={send} onExit={leave} onQueue={onQueue} />
       </UnoTable>
-      {room.stage === "playing" && room.seat === room.hostSeat && (
-        <details className={styles.manage}>
-          <summary>Remove a player</summary>
-          <PlayerList room={room} busy={busy} send={send} />
-        </details>
-      )}
-      <button type="button" className={`${styles.btn} ${styles.leave}`} onClick={leave}>
-        {room.stage === "closed" ? "Back to menu" : "Leave game"}
-      </button>
     </>
   );
 }
 
-function Lobby({
+function QueueScreen({
   room,
   busy,
-  error,
-  send,
   onLeave,
   children,
 }: {
   room: JoinedRoom;
   busy: boolean;
-  error: string | null;
-  send: Send;
   onLeave: () => void;
   children: React.ReactNode;
 }) {
+  const { size, ruleset } = room.queue!;
+  return (
+    <div className={styles.menu}>
+      <h1 className={styles.title}>Finding players</h1>
+      {children}
+      <section>
+        <div className={styles.panel}>
+          <p className={styles.score} role="timer">
+            {Math.floor(room.secondsLeft / 60)}:{String(room.secondsLeft % 60).padStart(2, "0")}
+          </p>
+          <p role="status">
+            {room.players.length} of {size} players · {ruleset === "party" ? "Party" : "Tournament"} rules
+          </p>
+          <p className={styles.note}>It starts when the server is full. When time runs out, bots take the empty seats.</p>
+          <ul className={styles.list}>
+            {room.players.map((player, seat) => (
+              <li key={seat}>
+                <span className={styles.grow}>{player.name}{seat === room.seat && " (you)"}</span>
+                {player.elo}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+      <button type="button" className={styles.btn} disabled={busy} onClick={onLeave}>Leave queue</button>
+    </div>
+  );
+}
+
+function Invite({ room }: { room: JoinedRoom }) {
   const [copied, setCopied] = useState(false);
-  const isHost = room.seat === room.hostSeat;
   const link = `${window.location.origin}/uno?room=${room.code}`;
 
   async function share() {
@@ -241,32 +290,90 @@ function Lobby({
   }
 
   return (
+    <>
+      <p className={styles.code}>{room.code}</p>
+      <p className={styles.link}>{link}</p>
+      <button type="button" className={styles.btn} onClick={share}>
+        {copied ? "Link copied" : "Share link"}
+      </button>
+      <details open={room.visibility === "private" && room.stage === "lobby"}>
+        <summary>QR code</summary>
+        <QRCodeSVG value={link} size={256} marginSize={4} title={`Join game ${room.code}`} className={styles.qr} />
+      </details>
+    </>
+  );
+}
+
+const VISIBILITY_TEXT = {
+  public: "Public. Anyone on the site can find it, and ELO counts.",
+  network: "Listed for everyone on your network.",
+  private: "Private. Only people with this code can join.",
+};
+
+function Lobby({
+  room,
+  busy,
+  error,
+  send,
+  onLeave,
+  children,
+}: {
+  room: JoinedRoom;
+  busy: boolean;
+  error: string | null;
+  send: Send;
+  onLeave: () => void;
+  children: React.ReactNode;
+}) {
+  const isHost = room.seat === room.hostSeat;
+  const locked = !isHost || busy;
+  const { maxPlayers, turnTimer, rated } = room;
+  const change = (settings: Partial<Pick<JoinedRoom, "maxPlayers" | "turnTimer" | "rated">>) =>
+    send({ type: "settings", maxPlayers, turnTimer, rated, ...settings });
+
+  return (
     <div className={styles.menu}>
       <h1 className={styles.title}>{room.players[room.hostSeat].name}’s game</h1>
       {children}
       {error && <p role="alert" className={styles.error}>{error}</p>}
 
       <section>
-<div className={styles.panel}>
+        <div className={styles.panel}>
           <h2>Invite players</h2>
-          <p>{room.isPrivate ? "Private. Only people with this code can join." : "Listed for everyone on your network."}</p>
-          <p className={styles.code}>{room.code}</p>
-          <p className={styles.link}>{link}</p>
-          <button type="button" className={styles.btn} onClick={share}>
-            {copied ? "Link copied" : "Share link"}
-          </button>
-          <details open={room.isPrivate}>
-            <summary>QR code</summary>
-            <QRCodeSVG value={link} size={256} marginSize={4} title={`Join game ${room.code}`} className={styles.qr} />
-          </details>
+          <p>{VISIBILITY_TEXT[room.visibility]}</p>
+          <Invite room={room} />
         </div>
       </section>
 
       <section>
-<div className={styles.panel}>
-          <h2>Players</h2>
+        <div className={styles.panel}>
+          <h2>Players {room.players.length}{maxPlayers && `/${maxPlayers}`}</h2>
           <PlayerList room={room} busy={busy} send={send} />
-          <RuleToggles rules={room.rules} disabled={!isHost || busy} onChange={(rules) => send({ type: "rules", rules })} />
+          <Choice
+            legend="Most players"
+            name="max-players"
+            options={LOBBY_SIZES}
+            value={maxPlayers}
+            disabled={locked}
+            onChange={(value) => change({ maxPlayers: value })}
+          />
+          <fieldset className={styles.toggles} disabled={locked} aria-label="Game settings">
+            <label className={styles.check}>
+              <input
+                type="checkbox"
+                checked={turnTimer}
+                onChange={(event) => change({ turnTimer: event.target.checked })}
+              />
+              <span>Turn timer<small>After 30 seconds, the game draws and passes for you.</small></span>
+            </label>
+            {room.visibility !== "public" && (
+              <label className={styles.check}>
+                <input type="checkbox" checked={rated} onChange={(event) => change({ rated: event.target.checked })} />
+                <span>Count for ELO<small>Everyone needs an account. Leaving a round is a loss.</small></span>
+              </label>
+            )}
+          </fieldset>
+          <RuleToggles rules={room.rules} disabled={locked} onChange={(rules) => send({ type: "rules", rules })} />
           {isHost ? (
             <button
               type="button"
@@ -296,9 +403,11 @@ function PlayerList({ room, busy, send }: { room: JoinedRoom; busy: boolean; sen
               {player.name}
               {seat === room.seat && " (you)"}
               {seat === room.hostSeat && " · host"}
+              {player.bot && " · bot"}
               {player.away && " · away"}
+              {player.elo !== null && <small>ELO {player.elo}</small>}
             </span>
-            {room.seat === room.hostSeat && seat !== room.seat && (
+            {room.seat !== -1 && room.seat === room.hostSeat && seat !== room.seat && (
               <button
                 type="button"
                 className={styles.btn}
@@ -316,57 +425,109 @@ function PlayerList({ room, busy, send }: { room: JoinedRoom; busy: boolean; sen
   );
 }
 
-function Rematch({ room, busy, send }: { room: JoinedRoom; busy: boolean; send: Send }) {
-  const vote = room.players[room.seat].vote;
+function Results({
+  room,
+  busy,
+  error,
+  send,
+  onExit,
+  onQueue,
+}: {
+  room: JoinedRoom;
+  busy: boolean;
+  error: string | null;
+  send: Send;
+  onExit: () => void;
+  onQueue: Queue;
+}) {
+  const [queueError, setQueueError] = useState<string | null>(null);
+  const { queue, stage } = room;
+  const playing = room.seat !== -1;
+  const vote = playing ? room.players[room.seat].vote : null;
+  const isHost = playing && room.seat === room.hostSeat;
   const tally = room.players
     .map((player, seat) => ({ ...player, seat }))
     .sort((a, b) => b.wins - a.wins);
+  // Skipping counts as the host's own yes, unless they already said no.
+  const ready = room.ready + (isHost && vote === null ? 1 : 0);
 
   return (
     <>
-      <h2>{room.stage === "voting" ? "Rematch?" : "Game over"}</h2>
-      {room.stage === "voting" ? (
+      <h2>{stage === "voting" ? "Next round" : "Game over"}</h2>
+      {stage === "voting" && (
         <>
-          <p className={styles.score}>{room.voteSecondsLeft}</p>
-          <p>Seconds left to choose. It starts with everyone who says yes, if at least two do.</p>
-          <div className={styles.choices}>
-            <button
-              type="button"
-              className={styles.btn} data-tone="orange"
-              aria-pressed={vote === true}
-              disabled={busy}
-              onClick={() => send({ type: "vote", yes: true })}
-            >
-              {vote === true ? "✓ Yes" : "Yes"}
+          <p className={styles.score} role="timer">{room.secondsLeft}</p>
+          {playing ? (
+            <>
+              <p>Do you want a rematch? Everyone who says yes plays, and so does everyone watching.</p>
+              <div className={styles.choices}>
+                {[true, false].map((yes) => (
+                  <button
+                    key={String(yes)}
+                    type="button"
+                    className={styles.btn}
+                    data-tone={yes ? "orange" : undefined}
+                    aria-pressed={vote === yes}
+                    disabled={busy}
+                    onClick={() => send({ type: "vote", yes })}
+                  >
+                    {vote === yes && "✓ "}{yes ? "Yes" : "No"}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p>You play in the next round if there is a free seat.</p>
+          )}
+          {isHost && (
+            <button type="button" className={styles.btn} data-tone="blue" disabled={busy || ready === 0} onClick={() => send({ type: "skip" })}>
+              {ready < 2 ? "Back to the lobby" : `Start now (${ready} ready)`}
             </button>
-            <button
-              type="button"
-              className={styles.btn}
-              aria-pressed={vote === false}
-              disabled={busy}
-              onClick={() => send({ type: "vote", yes: false })}
-            >
-              {vote === false ? "✓ No" : "No"}
-            </button>
-          </div>
+          )}
         </>
-      ) : (
-        <p role="status">Not enough players wanted a rematch.</p>
       )}
+      {stage === "closed" && !queue && <p role="status">Nobody wanted a rematch.</p>}
+      {queue && (
+        <button
+          type="button"
+          className={styles.btn}
+          data-tone="orange"
+          disabled={busy}
+          onClick={async () => setQueueError(await onQueue(queue.size, queue.ruleset))}
+        >
+          Queue again
+        </button>
+      )}
+      {(error ?? queueError) && <p role="alert" className={styles.error}>{error ?? queueError}</p>}
       <table className={styles.tally}>
         <thead>
-          <tr><th scope="col">Player</th><th scope="col">Wins</th><th scope="col">Rematch</th></tr>
+          <tr>
+            <th scope="col">Player</th>
+            <th scope="col">{queue ? "ELO" : "Wins"}</th>
+            {!queue && room.rated && <th scope="col">ELO</th>}
+            {!queue && <th scope="col">Rematch</th>}
+          </tr>
         </thead>
         <tbody>
-          {tally.map((player) => (
-            <tr key={player.seat}>
-              <th scope="row">{player.name}{player.seat === room.seat && " (you)"}</th>
-              <td>{player.wins}</td>
-              <td>{player.left ? "Left" : player.vote === null ? "No answer" : player.vote ? "Yes" : "No"}</td>
-            </tr>
-          ))}
+          {tally.map((player) => {
+            const elo = (
+              <td>
+                {player.elo ?? "–"}
+                {player.eloChange !== null && ` (${player.eloChange >= 0 ? "+" : ""}${player.eloChange})`}
+              </td>
+            );
+            return (
+              <tr key={player.seat}>
+                <th scope="row">{player.name}{player.seat === room.seat && " (you)"}{player.bot && " · bot"}</th>
+                {queue ? elo : <td>{player.wins}</td>}
+                {!queue && room.rated && elo}
+                {!queue && <td>{player.left ? "Left" : player.vote === null ? "No answer" : player.vote ? "Yes" : "No"}</td>}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
+      <button type="button" className={styles.btn} onClick={onExit}>Back to menu</button>
     </>
   );
 }

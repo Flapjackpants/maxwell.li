@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { chooseAction } from "@/lib/uno/bot";
 import { applyAction, DEFAULT_RULES, newGame, viewFor, type Action, type Color, type Game } from "@/lib/uno/engine";
+import { Modal } from "./Modal";
 import { RuleToggles } from "./RuleToggles";
 import { UnoTable } from "./UnoTable";
 import styles from "./uno.module.css";
@@ -10,6 +11,8 @@ import styles from "./uno.module.css";
 const YOU = 0;
 const BOT = 1;
 const BOT_TURN_MS = 900;
+/** Between the cards of one penalty. */
+const BOT_DRAW_MS = 350;
 /** Leaves time to call UNO late before the bot catches it. */
 const BOT_CATCH_MS = 2500;
 
@@ -23,14 +26,21 @@ export function UnoSolo({
   const [rules, setRules] = useState(DEFAULT_RULES);
   const [game, setGame] = useState<Game | null>(null);
   const [wins, setWins] = useState([0, 0]);
+  const [lastWinner, setLastWinner] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function commit(next: Game) {
     setGame(next);
     setError(null);
     if (next.winner !== null) {
+      setLastWinner(next.winner);
       setWins((old) => old.map((count, seat) => count + (seat === next.winner ? 1 : 0)));
     }
+  }
+
+  function deal() {
+    const starter = rules.winnerStarts && lastWinner !== null ? lastWinner : undefined;
+    setGame(newGame(2, rules, Math.random, starter));
   }
 
   function act(action: Action) {
@@ -54,7 +64,7 @@ export function UnoSolo({
         if (next.exposed === BOT) applyAction(next, BOT, { type: "uno" });
       }
       commit(next);
-    }, catching ? BOT_CATCH_MS : BOT_TURN_MS);
+    }, catching ? BOT_CATCH_MS : game.paying ? BOT_DRAW_MS : BOT_TURN_MS);
     return () => clearTimeout(timer);
   }, [game]);
 
@@ -65,7 +75,7 @@ export function UnoSolo({
         <section>
 <div className={styles.panel}>
             <RuleToggles rules={rules} onChange={setRules} />
-            <button type="button" className={styles.btn} data-tone="orange" onClick={() => setGame(newGame(2, rules))}>
+            <button type="button" className={styles.btn} data-tone="orange" onClick={deal}>
               Start
             </button>
           </div>
@@ -77,6 +87,9 @@ export function UnoSolo({
 
   return (
     <>
+      <Modal label="Menu" title="Game menu" className={styles.gameMenu}>
+        <button type="button" className={styles.btn} data-tone="red" onClick={onExit}>Leave game</button>
+      </Modal>
       <UnoTable
         view={viewFor(game, YOU)}
         players={[{ name: "You", wins: wins[YOU] }, { name: "Bot", wins: wins[BOT] }]}
@@ -86,12 +99,12 @@ export function UnoSolo({
         onTint={onTint}
       >
         <p className={styles.score}>You {wins[YOU]} · Bot {wins[BOT]}</p>
-        <button type="button" className={styles.btn} data-tone="orange" onClick={() => setGame(newGame(2, rules))}>
+        <button type="button" className={styles.btn} data-tone="orange" onClick={deal}>
           Rematch
         </button>
         <button type="button" className={styles.btn} onClick={() => setGame(null)}>Change rules</button>
+        <button type="button" className={styles.btn} onClick={onExit}>Back to menu</button>
       </UnoTable>
-      <button type="button" className={`${styles.btn} ${styles.leave}`} onClick={onExit}>Leave game</button>
     </>
   );
 }

@@ -1,10 +1,13 @@
 import {
   applyAction,
   canPlay,
-  CARDS,
+  cardOf,
+  cardsInPlay,
   COLORS,
+  needsColor,
   setMates,
   shuffle,
+  swapTargets,
   turnActions,
   type Color,
   type Game,
@@ -13,7 +16,7 @@ import {
   type View,
 } from "./engine.ts";
 
-const MAX_PLAYOUT_TURNS = 400;
+const MAX_PLAYOUT_TURNS = 600;
 const EXPLORATION = 0.7;
 /** People may draw with a playable card in hand, so the inference is not certain. */
 const TRUST_INFERENCE = 0.9;
@@ -22,7 +25,7 @@ const TRUST_INFERENCE = 0.9;
 function dealUnseen(view: View, rng: Rng): Game {
   const seen = new Set([...view.hand, ...view.discard, ...view.revealed.flat()]);
   const unseen = shuffle(
-    CARDS.map((_, id) => id).filter((id) => !seen.has(id)),
+    cardsInPlay(view.rules, view.decks).filter((id) => !seen.has(id)),
     rng,
   );
 
@@ -35,7 +38,7 @@ function dealUnseen(view: View, rng: Rng): Game {
       let index = unseen.length - 1;
       if (stuck && limited > 0 && rng() < TRUST_INFERENCE) {
         const fits = unseen.findLastIndex((id) => {
-          const { color, value } = CARDS[id];
+          const { color, value } = cardOf(id);
           return color !== null && color !== stuck.color && value !== stuck.value;
         });
         if (fits !== -1) index = fits;
@@ -48,6 +51,7 @@ function dealUnseen(view: View, rng: Rng): Game {
 
   return {
     rules: view.rules,
+    decks: view.decks,
     hands,
     deck: unseen,
     discard: [...view.discard],
@@ -56,6 +60,8 @@ function dealUnseen(view: View, rng: Rng): Game {
     direction: view.direction,
     pending: view.pending,
     pendingKind: view.pendingKind,
+    paying: view.paying,
+    roulette: view.roulette,
     drawn: view.drawn,
     called: null,
     exposed: null,
@@ -70,7 +76,7 @@ function dealUnseen(view: View, rng: Rng): Game {
 function bestColor(hand: number[]): Color {
   const counts = { red: 0, yellow: 0, green: 0, blue: 0 };
   for (const card of hand) {
-    const { color } = CARDS[card];
+    const { color } = cardOf(card);
     if (color) counts[color] += 1;
   }
   return COLORS.reduce((best, color) => (counts[color] > counts[best] ? color : best));
@@ -81,20 +87,26 @@ export function quickAction(game: Game, rng: Rng): TurnAction {
   const seat = game.turn;
   const hand = game.hands[seat];
   const color = bestColor(hand);
-  const danger = game.hands.some(
-    (other, i) => i !== seat && !game.gone[i] && other.length <= 2,
+  if (game.roulette === "choose") return { type: "roulette", color };
+
+  const smallest = game.hands.reduce(
+    (min, other, i) => (i === seat || game.gone[i] ? min : Math.min(min, other.length)),
+    Infinity,
   );
+  const danger = smallest <= 2;
 
   let best: number | null = null;
   let bestScore = -Infinity;
   for (const card of hand) {
     if (!canPlay(game, card)) continue;
-    const face = CARDS[card];
-    const attack = !/^\d$/.test(face.value) && face.value !== "wild";
+    const face = cardOf(card);
+    const trade = face.value === "shuffle" || face.value === "swap";
+    const attack = !trade && !/^\d$/.test(face.value) && face.value !== "wild";
     const score =
       (face.color === null ? -4 : 0) +
       (face.color === color ? 2 : 0) +
       (attack ? (danger ? 8 : 1) : 0) +
+      (trade ? (hand.length > smallest + 1 ? 8 : -8) : 0) +
       rng();
     if (score > bestScore) {
       best = card;
@@ -103,18 +115,13 @@ export function quickAction(game: Game, rng: Rng): TurnAction {
   }
   if (best === null) return { type: game.drawn === null ? "draw" : "pass" };
 
-  let target: number | undefined;
-  if (game.rules.sevenZero && CARDS[best].value === "7") {
-    game.hands.forEach((other, i) => {
-      if (i === seat || game.gone[i]) return;
-      if (target === undefined || other.length < game.hands[target].length) target = i;
-    });
-  }
   // Put the whole set down, ending on the color this hand holds most of.
   const mates = setMates(game.rules, hand, best);
-  const last = mates.findIndex((id) => CARDS[id].color === color);
+  const last = mates.findIndex((id) => cardOf(id).color === color);
   if (last !== -1) mates.push(...mates.splice(last, 1));
-  return { type: "play", card: best, then: mates, color, target };
+  const targets = swapTargets({ rules: game.rules, gone: game.gone, hand, seat }, best, mates.length + 1);
+  const target = targets.find((i) => game.hands[i].length === smallest);
+  return { type: "play", card: best, then: mates, color: needsColor(best) ? color : undefined, target };
 }
 
 function playOut(game: Game, seat: number, rng: Rng): number {
@@ -157,4 +164,18 @@ export function chooseAction(
     arm.wins += playOut(game, view.seat, rng);
   }
   return arms.reduce((best, arm) => (arm.plays > best.plays ? arm : best)).action;
+}
+
+const SEARCH_ELO = 1200;
+/** The server shares one thread with the whole site, so a bot there may not think for long. */
+const SERVER_THINK_MS = 25;
+
+/** A move at roughly the strength of a player with this rating. */
+export function botAction(view: View, elo: number, rng: Rng = Math.random): TurnAction {
+  if (rng() < (SEARCH_ELO - elo) / SEARCH_ELO) {
+    const actions = turnActions(view);
+    return actions[Math.floor(rng() * actions.length)];
+  }
+  if (elo < SEARCH_ELO) return quickAction(dealUnseen(view, rng), rng);
+  return chooseAction(view, { ms: SERVER_THINK_MS, playouts: (elo - 1000) / 5, rng });
 }

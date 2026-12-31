@@ -1,16 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRoom, listRooms, networkOf } from "@/lib/uno/rooms";
-import { playerToken, roomResponse } from "./shared";
+import { flushRatings, playerToken, roomResponse, signedInId, signedInMember } from "./shared";
+import { lobbySize } from "./schemas";
 
 const createSchema = z.object({
   name: z.string().trim().max(16),
-  isPrivate: z.boolean(),
+  visibility: z.enum(["public", "network", "private"]),
+  maxPlayers: lobbySize.nullable(),
 });
 
 export async function GET(request: NextRequest) {
   const network = networkOf(request.headers.get("x-real-ip"));
-  return NextResponse.json({ network, rooms: listRooms(network) });
+  const rooms = listRooms(network, (await signedInId(request)) !== null);
+  void flushRatings();
+  return NextResponse.json({ network, ...rooms });
 }
 
 export async function POST(request: NextRequest) {
@@ -20,5 +24,6 @@ export async function POST(request: NextRequest) {
   }
   const token = playerToken(request) ?? crypto.randomUUID();
   const network = networkOf(request.headers.get("x-real-ip"));
-  return roomResponse(() => createRoom({ ...body.data, network, token }), token);
+  const member = await signedInMember(request);
+  return roomResponse(() => createRoom({ ...body.data, network, token, member }), token);
 }

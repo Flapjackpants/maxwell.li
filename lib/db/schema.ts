@@ -3,6 +3,7 @@ import {
   integer,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
@@ -134,3 +135,25 @@ export const blogPosts = sqliteTable("blog_posts", {
     .notNull()
     .default(sql`(unixepoch())`),
 });
+
+/** UNO players. Separate from `users`, which are shop customers from the Discord server. */
+export const unoAccounts = sqliteTable(
+  "uno_accounts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    username: text("username").notNull(),
+    discordId: text("discord_id"),
+    passwordHash: text("password_hash"),
+    elo: integer("elo").notNull().default(800),
+    peakElo: integer("peak_elo").notNull().default(800),
+    games: integer("games").notNull().default(0),
+    wins: integer("wins").notNull().default(0),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => [
+    uniqueIndex("uno_accounts_username_unique").on(sql`${table.username} COLLATE NOCASE`),
+    uniqueIndex("uno_accounts_discord_id_unique").on(table.discordId),
+  ],
+);

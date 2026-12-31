@@ -1,170 +1,248 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { Account } from "@/lib/uno/accounts";
 import type { Color } from "@/lib/uno/engine";
-import type { OpenRoom, RoomView } from "@/lib/uno/rooms";
-import { NameField, saveName } from "./NameField";
+import type { LobbySize, RoomView, Ruleset, Visibility } from "@/lib/uno/rooms";
+import { AccountPanel } from "./AccountPanel";
+import { Choice, LOBBY_SIZES, QUEUE_SIZES } from "./Choice";
+import { CodeForm, JoinScreen } from "./JoinScreen";
 import { Logo } from "./Logo";
+import { Modal } from "./Modal";
+import { NameField, saveName } from "./NameField";
 import { Swirl } from "./Swirl";
 import { UnoRoom } from "./UnoRoom";
 import { UnoSolo } from "./UnoSolo";
 import styles from "./uno.module.css";
 
-const LIST_POLL_MS = 3000;
+type Screen = { kind: "menu" } | { kind: "join" } | { kind: "solo" } | { kind: "room"; code: string };
 
-type Screen = { kind: "menu" } | { kind: "solo" } | { kind: "room"; code: string };
+/** Resolves to the reason when it fails, or null once the player is in the queue. */
+export type Queue = (size: LobbySize, ruleset: Ruleset) => Promise<string | null>;
 
-export function UnoClient({ initialCode }: { initialCode: string | null }) {
-  const [screen, setScreen] = useState<Screen>(
-    initialCode ? { kind: "room", code: initialCode } : { kind: "menu" },
-  );
+/** Sends a request that ends in a room. Resolves to its code or to the reason it failed. */
+async function requestRoom(url: string, body: object): Promise<{ code: string } | { error: string }> {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data: RoomView & { error?: string } = await response.json();
+    return response.ok ? { code: data.code } : { error: data.error ?? "That did not work. Try again." };
+  } catch {
+    return { error: "No connection. Try again." };
+  }
+}
 
+export function UnoClient({ initial, notice }: { initial: Screen; notice?: string }) {
+  const [screen, setScreen] = useState<Screen>(initial);
   const [tint, setTint] = useState<Color | null>(null);
+  const [account, setAccount] = useState<Account | null | undefined>(undefined);
+  const inRoom = screen.kind === "room";
 
-  function openRoom(code: string) {
-    window.history.replaceState(null, "", `/uno?room=${code}`);
-    setScreen({ kind: "room", code });
-  }
+  // Also after every room, because a round may have changed the stats.
+  useEffect(() => {
+    if (inRoom) return;
+    let stopped = false;
+    fetch("/api/uno/account")
+      .then((response) => response.json())
+      .then((data) => {
+        if (!stopped) setAccount(data.account ?? null);
+      })
+      .catch(() => {
+        if (!stopped) setAccount((old) => old ?? null);
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [inRoom]);
 
-  function openMenu() {
-    window.history.replaceState(null, "", "/uno");
-    setScreen({ kind: "menu" });
+  function show(next: Screen) {
+    const path = next.kind === "room" ? `/uno?room=${next.code}` : next.kind === "join" ? "/uno/join" : "/uno";
+    window.history.replaceState(null, "", path);
+    window.scrollTo(0, 0);
+    setScreen(next);
   }
+  const openRoom = (code: string) => show({ kind: "room", code });
+  const openMenu = () => show({ kind: "menu" });
+
+  const queue: Queue = async (size, ruleset) => {
+    const result = await requestRoom("/api/uno/queue", { size, ruleset });
+    if ("error" in result) return result.error;
+    openRoom(result.code);
+    return null;
+  };
 
   return (
     <>
       <Swirl tint={tint} />
       {screen.kind === "room" && (
-        <UnoRoom key={screen.code} code={screen.code} onTint={setTint} onExit={openMenu} />
+        <UnoRoom
+          key={screen.code}
+          code={screen.code}
+          signedIn={Boolean(account)}
+          onTint={setTint}
+          onExit={openMenu}
+          onQueue={queue}
+        />
       )}
       {screen.kind === "solo" && <UnoSolo onTint={setTint} onExit={openMenu} />}
-      {screen.kind === "menu" && <Menu onRoom={openRoom} onSolo={() => setScreen({ kind: "solo" })} />}
+      {screen.kind === "join" && <JoinScreen signedIn={Boolean(account)} onRoom={openRoom} onBack={openMenu} />}
+      {screen.kind === "menu" && (
+        <Menu
+          account={account}
+          notice={notice}
+          onAccount={setAccount}
+          onQueue={queue}
+          onRoom={openRoom}
+          onJoin={() => show({ kind: "join" })}
+          onSolo={() => show({ kind: "solo" })}
+        />
+      )}
     </>
   );
 }
 
-function Menu({ onRoom, onSolo }: { onRoom: (code: string) => void; onSolo: () => void }) {
-  const [nearby, setNearby] = useState<{ network: string; rooms: OpenRoom[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const response = await fetch("/api/uno/rooms", { signal: AbortSignal.timeout(8000) });
-        if (response.ok && !stopped) setNearby(await response.json());
-      } catch {
-        // The next poll tries again.
-      }
-      if (!stopped) timer = setTimeout(poll, LIST_POLL_MS);
-    }
-    poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, []);
-
-  async function host(form: FormData) {
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/uno/rooms", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: saveName(form), isPrivate: form.get("private") === "on" }),
-      });
-      const data: RoomView & { error?: string } = await response.json();
-      if (response.ok) onRoom(data.code);
-      else setError(data.error ?? "The game could not be created.");
-    } catch {
-      setError("No connection. Try again.");
-    }
-    setBusy(false);
-  }
-
+function Menu({
+  account,
+  notice,
+  onAccount,
+  onQueue,
+  onRoom,
+  onJoin,
+  onSolo,
+}: {
+  account: Account | null | undefined;
+  notice?: string;
+  onAccount: (account: Account | null) => void;
+  onQueue: Queue;
+  onRoom: (code: string) => void;
+  onJoin: () => void;
+  onSolo: () => void;
+}) {
   return (
     <div className={styles.menu}>
       <Logo />
-      {error && <p role="alert" className={styles.error}>{error}</p>}
+      {notice && <p role="alert" className={styles.error}>{notice}</p>}
 
       <section>
-<div className={styles.panel}>
-          <h2>Games on your network</h2>
-          {nearby?.rooms.length ? (
-            <ul className={styles.list}>
-              {nearby.rooms.map((room) => (
-                <li key={room.code}>
-                  <span className={styles.grow}>
-                    {room.host} · {room.players} {room.players === 1 ? "player" : "players"}
-                  </span>
-                  <button type="button" className={styles.btn} onClick={() => onRoom(room.code)}>
-                    Join
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>{nearby ? "No open games yet. Host one below." : "Looking for games…"}</p>
-          )}
-          <form
-            className={styles.row}
-            onSubmit={(event) => {
-              event.preventDefault();
-              onRoom(String(new FormData(event.currentTarget).get("code")).toUpperCase());
-            }}
-          >
-            <label className={`${styles.field} ${styles.grow}`}>
-              Have a code?
-              <input
-                name="code"
-                required
-                pattern="[A-Za-z]{4}"
-                maxLength={4}
-                title="Four letters"
-                autoCapitalize="characters"
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                className={styles.codeInput}
-              />
-            </label>
-            <button type="submit" className={styles.btn}>Join by code</button>
-          </form>
-          {nearby && <p className={styles.note}>Your network: {nearby.network}</p>}
+        <div className={styles.panel}>
+          <h2>Play online</h2>
+          <Modal label="Queue now" title="Queue now" tone="orange">
+            <QueueForm signedIn={Boolean(account)} onQueue={onQueue} />
+          </Modal>
+          <button type="button" className={styles.btn} data-tone="blue" onClick={onJoin}>Join public matches</button>
+          <Modal label="Enter a code" title="Enter a code">
+            <CodeForm onRoom={onRoom} />
+          </Modal>
         </div>
       </section>
 
       <section>
-<form
-          className={styles.panel}
-          onSubmit={(event) => {
-            event.preventDefault();
-            host(new FormData(event.currentTarget));
-          }}
-        >
-          <h2>Host a game</h2>
-          <NameField />
-          <label className={styles.check}>
-            <input type="checkbox" name="private" />
-            <span>
-              Private game
-              <small>Hidden from your network. Players join with the code or QR code.</small>
-            </span>
-          </label>
-          <button type="submit" className={styles.btn} data-tone="orange" disabled={busy}>Host</button>
-        </form>
+        <HostForm account={account} onRoom={onRoom} />
       </section>
 
       <section>
-<div className={styles.panel}>
+        <div className={styles.panel}>
+          <h2>{account ? account.username : "Your account"}</h2>
+          <AccountPanel account={account} onChange={onAccount} />
+        </div>
+      </section>
+
+      <section>
+        <div className={styles.panel}>
           <h2>Play alone</h2>
           <p>The bot sees only what you could see in its seat. It plays out thousands of possible hands before each move.</p>
           <button type="button" className={styles.btn} data-tone="orange" onClick={onSolo}>Play the bot</button>
         </div>
       </section>
     </div>
+  );
+}
+
+function QueueForm({ signedIn, onQueue }: { signedIn: boolean; onQueue: Queue }) {
+  const [size, setSize] = useState<LobbySize>(4);
+  const [ruleset, setRuleset] = useState<Ruleset>("tournament");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const seconds = (size / 2) * 30;
+
+  return (
+    <form
+      className={styles.stack}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setError(await onQueue(size, ruleset));
+        setBusy(false);
+      }}
+    >
+      <Choice legend="Players" name="queue-size" options={QUEUE_SIZES} value={size} onChange={setSize} />
+      <Choice
+        legend="Rules"
+        name="queue-rules"
+        options={[
+          { value: "tournament", label: "Tournament", detail: "Official rules. No house rules, no special cards." },
+          { value: "party", label: "Party", detail: "Every house rule and every special card." },
+        ]}
+        value={ruleset}
+        onChange={setRuleset}
+      />
+      <p className={styles.note}>
+        You wait at most {seconds < 60 ? `${seconds} seconds` : `${seconds / 60} ${seconds === 60 ? "minute" : "minutes"}`}.
+        Then bots take the empty seats. Leaving a running game counts as a loss.
+      </p>
+      {!signedIn && <p className={styles.error}>Sign in first, so your ELO can be saved.</p>}
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+      <button type="submit" className={styles.btn} data-tone="orange" disabled={busy || !signedIn}>Find a game</button>
+    </form>
+  );
+}
+
+function HostForm({
+  account,
+  onRoom,
+}: {
+  account: Account | null | undefined;
+  onRoom: (code: string) => void;
+}) {
+  const [visibility, setVisibility] = useState<Visibility>("network");
+  const [maxPlayers, setMaxPlayers] = useState<LobbySize | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const needsAccount = visibility === "public" && !account;
+
+  return (
+    <form
+      className={styles.panel}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const name = account ? "" : saveName(new FormData(event.currentTarget));
+        setBusy(true);
+        const result = await requestRoom("/api/uno/rooms", { name, visibility, maxPlayers });
+        setBusy(false);
+        if ("error" in result) setError(result.error);
+        else onRoom(result.code);
+      }}
+    >
+      <h2>Host a game</h2>
+      {!account && <NameField />}
+      <Choice
+        legend="Who can find it"
+        name="visibility"
+        options={[
+          { value: "public", label: "Everyone", detail: "Listed for the whole site. ELO counts, and turns are timed." },
+          { value: "network", label: "My network", detail: "Listed for people on your Wi-Fi. The code works too." },
+          { value: "private", label: "Code only", detail: "Never listed. Players join with the code or QR code." },
+        ]}
+        value={visibility}
+        onChange={setVisibility}
+      />
+      <Choice legend="Most players" name="max-players" options={LOBBY_SIZES} value={maxPlayers} onChange={setMaxPlayers} />
+      {needsAccount && <p className={styles.error}>Sign in below to host a public game.</p>}
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+      <button type="submit" className={styles.btn} data-tone="orange" disabled={busy || needsAccount}>Host</button>
+    </form>
   );
 }

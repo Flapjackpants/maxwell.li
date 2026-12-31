@@ -9,11 +9,28 @@ import {
 } from "@/lib/auth/discord-oauth";
 import { createSessionToken, sessionCookieOptions } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { accountForDiscord } from "@/lib/uno/accounts";
+import { createUnoToken, unoSessionCookie } from "@/lib/uno/session";
 import { users } from "@/lib/db/schema";
 import { getRequiredGuildId, isGuildMember } from "@/lib/discord/guild";
 import { DISCORD_INVITE_URL } from "@/lib/shop/constants";
 
 export const dynamic = "force-dynamic";
+
+/** Signs in to UNO only. It must never create a shop session, which needs server membership. */
+async function handleUnoLogin(code: string | null) {
+  try {
+    if (!code) throw new Error("Discord login was cancelled");
+    const user = await fetchDiscordUser(await exchangeDiscordCode(code));
+    const account = await accountForDiscord(user.id, user.username);
+    const response = NextResponse.redirect(appUrl("/uno"));
+    response.cookies.set(unoSessionCookie(await createUnoToken(account.id)));
+    return response;
+  } catch (err) {
+    console.error("UNO Discord login error:", err);
+    return NextResponse.redirect(appUrl("/uno?error=discord"));
+  }
+}
 
 function redirectWithError(error: string) {
   return NextResponse.redirect(appUrl(`/shop?error=${error}`));
@@ -30,7 +47,8 @@ export async function handleDiscordCallback(request: Request) {
     try {
       const state = JSON.parse(
         Buffer.from(stateRaw, "base64url").toString("utf8"),
-      ) as { returnTo?: string };
+      ) as { returnTo?: string; app?: string };
+      if (state.app === "uno") return handleUnoLogin(oauthError ? null : code);
       if (state.returnTo?.startsWith("/")) returnTo = state.returnTo;
     } catch {
       /* ignore bad state */
