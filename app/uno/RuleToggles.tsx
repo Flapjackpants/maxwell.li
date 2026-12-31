@@ -2,7 +2,14 @@ import { ChevronDown } from "lucide-react";
 import type { Rules } from "@/lib/uno/engine";
 import styles from "./uno.module.css";
 
-type RuleText = { key: keyof Rules; label: string; detail: string; needs?: keyof Rules };
+type RuleText = {
+  key: keyof Rules;
+  label: string;
+  detail: string;
+  needs?: keyof Rules;
+  /** Checking the box turns the rule off. */
+  removes?: boolean;
+};
 
 const FOLDERS: { title: string; rules: RuleText[] }[] = [
   {
@@ -52,10 +59,16 @@ const FOLDERS: { title: string; rules: RuleText[] }[] = [
     rules: [
       {
         key: "shuffleHands",
-        label: "Shuffle Hands",
-        detail: "A wild that collects every hand, shuffles them together and deals them back out.",
+        label: "Remove Shuffle Hands",
+        detail: "Takes out the wild that collects every hand, shuffles them together and deals them back out.",
+        removes: true,
       },
-      { key: "swapHands", label: "Swap Hands", detail: "A wild that trades hands with a player you pick." },
+      {
+        key: "swapHands",
+        label: "Remove Swap Hands",
+        detail: "Takes out the wild that trades hands with a player you pick.",
+        removes: true,
+      },
     ],
   },
   {
@@ -98,8 +111,9 @@ export function RuleToggles({
   disabled?: boolean;
   onChange: (rules: Rules) => void;
 }) {
-  const summarize = (list: RuleText[]) =>
-    list.filter(({ key, needs }) => rules[key] && (!needs || rules[needs])).map(({ label }) => label).join(", ") || "None";
+  const isChecked = ({ key, needs, removes = false }: RuleText) =>
+    rules[key] !== removes && (!needs || rules[needs]);
+  const summarize = (list: RuleText[]) => list.filter(isChecked).map(({ label }) => label).join(", ") || "None";
 
   return (
     <details className={styles.dropdown}>
@@ -121,17 +135,17 @@ export function RuleToggles({
               <ChevronDown aria-hidden="true" />
             </summary>
             <fieldset disabled={disabled} aria-label={folder.title}>
-              {folder.rules.map(({ key, label, detail, needs }) => (
-                <label key={key} className={styles.check}>
+              {folder.rules.map((rule) => (
+                <label key={rule.key} className={styles.check}>
                   <input
                     type="checkbox"
-                    checked={rules[key] && (!needs || rules[needs])}
-                    disabled={needs && !rules[needs]}
-                    onChange={(event) => onChange({ ...rules, [key]: event.target.checked })}
+                    checked={isChecked(rule)}
+                    disabled={rule.needs && !rules[rule.needs]}
+                    onChange={(event) => onChange({ ...rules, [rule.key]: event.target.checked !== Boolean(rule.removes) })}
                   />
                   <span>
-                    {label}
-                    <small>{detail}</small>
+                    {rule.label}
+                    <small>{rule.detail}</small>
                   </span>
                 </label>
               ))}
