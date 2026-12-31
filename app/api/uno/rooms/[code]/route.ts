@@ -10,7 +10,7 @@ import {
   MIN_HAND_SIZE,
   type Rules,
 } from "@/lib/uno/engine";
-import { actInRoom, getRoom, networkOf, waitForNews } from "@/lib/uno/rooms";
+import { actInRoom, getRoom, MAX_CHAT_LENGTH, networkOf, waitForNews } from "@/lib/uno/rooms";
 import { lobbySize } from "../schemas";
 import { playerToken, roomResponse, signedInMember } from "../shared";
 
@@ -37,6 +37,7 @@ const actionSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("start") }),
   z.object({ type: z.literal("skip") }),
+  z.object({ type: z.literal("chat"), text: z.string().trim().min(1).max(MAX_CHAT_LENGTH) }),
   z.object({ type: z.literal("vote"), yes: z.boolean() }),
   z.object({ type: z.literal("kick"), seat }),
   z.object({ type: z.literal("leave") }),

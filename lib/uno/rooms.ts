@@ -37,6 +37,10 @@ const MAX_ROOMS = 500;
 const MAX_ROOMS_PER_NETWORK = 20;
 const MAX_SPECTATORS = 50;
 const MAX_BAD_CODES_PER_MINUTE = 30;
+export const MAX_CHAT_LENGTH = 200;
+const CHAT_KEPT = 50;
+const CHAT_BURST = 5;
+const CHAT_BURST_MS = 10_000;
 /** Longest wait of a request for news. Countdowns need an answer every second. */
 const HOLD_MS = 1000;
 const HOLD_STEP_MS = 50;
@@ -78,6 +82,8 @@ type Player = {
   eloChange: number | null;
 };
 
+type Message = { id: number; from: Player; text: string; at: number };
+
 type Stage = "lobby" | "playing" | "voting" | "closed";
 
 type Settings = {
@@ -99,6 +105,8 @@ type Room = Settings & {
   players: Player[];
   /** They take free seats in this order when the next round starts. */
   spectators: Player[];
+  /** The latest messages, oldest first. */
+  chat: Message[];
   /** Set for matchmade games, which have no host, no code and no rematch. */
   queue: { ruleset: Ruleset; size: LobbySize; endsAt: number } | null;
   game: Game | null;
@@ -117,6 +125,7 @@ export type RoomAction =
   | { type: "start" }
   | { type: "vote"; yes: boolean }
   | { type: "skip" }
+  | { type: "chat"; text: string }
   | { type: "kick"; seat: number }
   | { type: "leave" };
 
@@ -161,6 +170,8 @@ export type RoomView =
         eloChange: number | null;
       }[];
       spectators: number;
+      /** Ids go up, so a client can tell what is new. */
+      chat: { id: number; name: string; mine: boolean; text: string }[];
       /** Who would play if the next round started now. */
       ready: number;
       queue: { ruleset: Ruleset; size: LobbySize } | null;
@@ -491,7 +502,8 @@ function secondsUntil(time: number, now: number): number {
 function viewRoom(room: Room, token: string | undefined, now: number): RoomView {
   const seat = seatOf(room, token);
   const host = hostSeat(room, now);
-  if (!memberOf(room, token)) {
+  const viewer = memberOf(room, token);
+  if (!viewer) {
     return {
       joined: false,
       version: room.version,
@@ -527,6 +539,7 @@ function viewRoom(room: Room, token: string | undefined, now: number): RoomView 
       eloChange: player.eloChange,
     })),
     spectators: room.spectators.length,
+    chat: room.chat.map(({ id, from, text }) => ({ id, name: from.name, mine: from === viewer, text })),
     ready: stayers(room, now).length,
     queue: queue && { ruleset: queue.ruleset, size: queue.size },
     secondsLeft: secondsUntil(queue ? queue.endsAt : room.intermissionEnds, now),
@@ -572,6 +585,7 @@ function openRoom(
     rated: false,
     stage: "lobby",
     spectators: [],
+    chat: [],
     game: null,
     lastWinner: null,
     intermissionEnds: 0,
@@ -694,6 +708,15 @@ function dropPlayer(room: Room, seat: number, kicked = false) {
   player.kicked = kicked;
 }
 
+function say(room: Room, from: Player, text: string, now: number) {
+  if (!room.game) throw new RoomError(409, "Chat opens when the game starts.");
+  const recent = room.chat.filter((message) => message.from === from && now - message.at < CHAT_BURST_MS);
+  if (recent.length >= CHAT_BURST) throw new RoomError(429, "That is a lot of messages. Wait a few seconds.");
+  const id = (room.chat.at(-1)?.id ?? 0) + 1;
+  room.chat = [...room.chat, { id, from, text, at: now }].slice(-CHAT_KEPT);
+  room.version += 1;
+}
+
 function join(room: Room, token: string, name: string, member: Member | null, now: number) {
   const entry = entryFor(room);
   if (room.queue || room.stage === "closed") throw new RoomError(409, "This game is not open to join.");
@@ -724,7 +747,12 @@ export function actInRoom(
     room.version += 1;
     return viewRoom(room, token, now);
   }
-  if (!memberOf(room, token)) throw new RoomError(403, "You are not in this game.");
+  const actor = memberOf(room, token);
+  if (!actor) throw new RoomError(403, "You are not in this game.");
+  if (action.type === "chat") {
+    say(room, actor, action.text, now);
+    return viewRoom(room, token, now);
+  }
 
   const seat = seatOf(room, token);
   if (seat === -1) {

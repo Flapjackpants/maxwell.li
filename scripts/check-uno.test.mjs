@@ -925,6 +925,42 @@ test("a request for news returns on the first change, or after a second without 
   await waitForNews("AAAA", "ann", 0);
 });
 
+test("players and watchers chat during a game and the break, but nobody can flood it", () => {
+  const now = 1000;
+  const code = openRoom("net-chat", ["ann", "bob"], now);
+  const say = (token, text, at = now) => actInRoom(code, "net-chat", token, { type: "chat", text }, at);
+  assert.throws(() => say("ann", "early"), /when the game starts/);
+  actInRoom(code, "net-chat", "ann", { type: "start" }, now);
+  actInRoom(code, "net-chat", "eve", { type: "join", name: "eve" }, now);
+  say("ann", "hello");
+  const seen = say("eve", "hi").chat;
+  assert.deepEqual(seen, [
+    { id: 1, name: "ann", mine: false, text: "hello" },
+    { id: 2, name: "eve", mine: true, text: "hi" },
+  ]);
+  assert.throws(() => say("mal", "let me in"), /not in this game/);
+  for (let i = 0; i < 4; i += 1) say("ann", "spam");
+  assert.throws(() => say("ann", "spam"), /lot of messages/);
+  assert.equal(say("bob", "calm down").chat.length, 7);
+  say("ann", "sorry", now + 10_000);
+
+  assert.equal(finish(code, "net-chat", ["ann", "bob"], now).stage, "voting");
+  assert.equal(say("bob", "good game", now + 10_000).chat.at(-1).text, "good game");
+  for (const token of ["ann", "bob"]) actInRoom(code, "net-chat", token, { type: "vote", yes: true }, now);
+  const again = actInRoom(code, "net-chat", "ann", { type: "skip" }, now);
+  assert.equal(again.stage, "playing");
+  assert.equal(again.chat.length, 9);
+  for (let i = 0; i < 60; i += 1) say("bob", "more", now + 20_000 + i * 3000);
+  const kept = getRoom(code, "net-chat", "bob", now + 200_000).chat;
+  assert.equal(kept.length, 50);
+  assert.equal(kept.at(-1).id, 69);
+});
+
+test("a chat message does not restart the turn timer", () => {
+  const code = openRoom("net-chat-timer", ["lea", "moe"], 1000, { visibility: "public", start: true });
+  assert.equal(actInRoom(code, "net-chat-timer", "lea", { type: "chat", text: "hm" }, 11_000).turnSecondsLeft, 20);
+});
+
 test("guessing codes is limited per network, but players keep their game", () => {
   const code = openRoom("net-guess", ["ann"], 1000);
   for (let i = 0; i < 30; i += 1) {
