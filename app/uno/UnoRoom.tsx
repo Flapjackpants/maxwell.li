@@ -160,18 +160,26 @@ export function UnoRoom({
   code,
   signedIn,
   onTint,
+  onCatMode,
   onExit,
   onQueue,
 }: {
   code: string;
   signedIn: boolean;
   onTint: (color: Color | null) => void;
+  onCatMode: (on: boolean) => void;
   onExit: () => void;
   onQueue: Queue;
 }) {
   const { room, ended, error, offline, busy, send, say } = useRoom(code);
   useWakeLock(room?.joined === true && room.stage === "playing");
   useRoomSounds(room);
+
+  const catMode = room?.joined === true && room.catMode;
+  useEffect(() => {
+    onCatMode(catMode);
+    return () => onCatMode(false);
+  }, [catMode, onCatMode]);
 
   if (ended || !room) {
     return (

@@ -5,6 +5,7 @@ import type { Account } from "@/lib/uno/accounts";
 import type { Color } from "@/lib/uno/engine";
 import type { LobbySize, RoomView, Ruleset, Visibility } from "@/lib/uno/rooms";
 import { AccountPanel } from "./AccountPanel";
+import { CatMode } from "./CatMode";
 import { Choice, LOBBY_SIZES, QUEUE_SIZES } from "./Choice";
 import { CodeForm, JoinScreen } from "./JoinScreen";
 import { Logo } from "./Logo";
@@ -38,6 +39,7 @@ async function requestRoom(url: string, body: object): Promise<{ code: string } 
 export function UnoClient({ initial, notice }: { initial: Screen; notice?: string }) {
   const [screen, setScreen] = useState<Screen>(initial);
   const [tint, setTint] = useState<Color | null>(null);
+  const [catMode, setCatMode] = useState(false);
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const inRoom = screen.kind === "room";
 
@@ -77,12 +79,14 @@ export function UnoClient({ initial, notice }: { initial: Screen; notice?: strin
   return (
     <>
       <Swirl tint={tint} />
+      {catMode && <CatMode />}
       {screen.kind === "room" && (
         <UnoRoom
           key={screen.code}
           code={screen.code}
           signedIn={Boolean(account)}
           onTint={setTint}
+          onCatMode={setCatMode}
           onExit={openMenu}
           onQueue={queue}
         />

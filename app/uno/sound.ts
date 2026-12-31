@@ -12,6 +12,7 @@ const TRACKS: Record<Scene, string[]> = {
   lobby: [CLASSIC_LOBBY],
   game: [INSIDE_THE_CODE, HEAVEN_GARDEN],
 };
+const CAT_TRACK = "/cat-mode.m4a";
 const MUSIC_GAIN = 0.22;
 const EFFECTS_GAIN = 0.5;
 
@@ -26,6 +27,8 @@ type Output = { context: AudioContext; effects: GainNode; noise: AudioBuffer; pl
 let audio: Output | null = null;
 let onPage = false;
 let scene: Scene = "lobby";
+/** Plays the cat track in every scene. */
+let catMusic = false;
 const played: Record<Scene, number> = { lobby: 0, game: 0 };
 let nextStart = 0;
 
@@ -100,16 +103,30 @@ function sync() {
 
 function nextTrack() {
   if (!audio) return;
-  const list = TRACKS[scene];
-  audio.player.src = list[played[scene] % list.length];
-  played[scene] += 1;
+  if (catMusic) {
+    audio.player.src = CAT_TRACK;
+  } else {
+    const list = TRACKS[scene];
+    audio.player.src = list[played[scene] % list.length];
+    played[scene] += 1;
+  }
   sync();
 }
 
 export function setScene(next: Scene) {
   if (next === scene) return;
   scene = next;
-  // Without a source, the right track is picked once music starts.
+  if (!catMusic) changeTrack();
+}
+
+export function setCatMusic(on: boolean) {
+  if (on === catMusic) return;
+  catMusic = on;
+  changeTrack();
+}
+
+/** Without a source, the right track is picked once music starts. */
+function changeTrack() {
   audio?.player.removeAttribute("src");
   sync();
 }

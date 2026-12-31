@@ -666,6 +666,30 @@ test("only the host changes rules, starts, and removes players", () => {
   assert.throws(() => actInRoom(code, "net-host", "bob", { type: "start" }, 1000), /at least two/);
 });
 
+test("flipping Wild +10 on and off three times switches cat mode, in private rooms only", () => {
+  const flip = (code, times) => {
+    let room;
+    for (let i = 0; i < times; i += 1) {
+      const wildTen = !getRoom(code, "net-cats", "ann", 1000).rules.wildTen;
+      room = actInRoom(code, "net-cats", "ann", { type: "rules", rules: { ...DEFAULT_RULES, wildTen } }, 1000);
+    }
+    return room.catMode;
+  };
+  const code = openRoom("net-cats", ["ann", "bob"], 1000, { visibility: "private" });
+  assert.equal(flip(code, 5), false);
+  // Another rule in between starts the count over.
+  actInRoom(code, "net-cats", "ann", { type: "rules", rules: { ...DEFAULT_RULES, wildTen: true, sets: true } }, 1000);
+  assert.equal(flip(code, 5), false);
+  assert.equal(flip(code, 1), true);
+  assert.equal(getRoom(code, "net-cats", "bob", 1000).catMode, true);
+  actInRoom(code, "net-cats", "ann", { type: "start" }, 1000);
+  assert.equal(getRoom(code, "net-cats", "bob", 1000).catMode, true);
+
+  const again = openRoom("net-cats", ["ann"], 1000, { visibility: "private" });
+  assert.equal(flip(again, 12), false);
+  assert.equal(flip(openRoom("net-cats", ["ann"], 1000), 6), false);
+});
+
 /** Plays turns until somebody wins, keeping every player present. */
 function finish(code, network, tokens, now) {
   for (;;) {

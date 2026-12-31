@@ -37,6 +37,21 @@
   image-rendering: pixelated;
 }
 
+/* The video is upright, so wide screens show all of it with the swirl on both sides. */
+.cats {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.5);
+}
+
+@media (min-aspect-ratio: 1/1) {
+  .cats { object-fit: contain; }
+}
+
 /* Screen lines and dark corners. */
 .shell::after {
   content: "";
@@ -338,6 +353,13 @@
   background: var(--ink);
   overflow-wrap: anywhere;
   animation: toast 5s both;
+}
+
+.catToast {
+  position: fixed;
+  inset: var(--header-room) 0 auto;
+  z-index: 20;
+  margin-inline: auto;
 }
 
 /* ─── Menus ─────────────────────────────────────────────────────────────── */
