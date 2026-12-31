@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { chooseAction } from "@/lib/uno/bot";
 import { applyAction, DEFAULT_RULES, newGame, viewFor, type Action, type Color, type Game } from "@/lib/uno/engine";
+import { Modal } from "./Modal";
 import { RuleToggles } from "./RuleToggles";
 import { UnoTable } from "./UnoTable";
 import styles from "./uno.module.css";
@@ -86,6 +87,9 @@ export function UnoSolo({
 
   return (
     <>
+      <Modal label="Menu" title="Game menu" className={styles.gameMenu}>
+        <button type="button" className={styles.btn} data-tone="red" onClick={onExit}>Leave game</button>
+      </Modal>
       <UnoTable
         view={viewFor(game, YOU)}
         players={[{ name: "You", wins: wins[YOU] }, { name: "Bot", wins: wins[BOT] }]}
@@ -99,8 +103,8 @@ export function UnoSolo({
           Rematch
         </button>
         <button type="button" className={styles.btn} onClick={() => setGame(null)}>Change rules</button>
+        <button type="button" className={styles.btn} onClick={onExit}>Back to menu</button>
       </UnoTable>
-      <button type="button" className={`${styles.btn} ${styles.leave}`} onClick={onExit}>Leave game</button>
     </>
   );
 }
