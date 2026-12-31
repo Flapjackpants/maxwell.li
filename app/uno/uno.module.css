@@ -1,0 +1,901 @@
+/*
+ * UNO has its own arcade look, separate from the portfolio system.
+ * Phone first. The pixel font and spacing tokens come from app/globals.css.
+ */
+.shell {
+  --card-red: #d5333a;
+  --card-yellow: #f2b51d;
+  --card-green: #22804f;
+  --card-blue: #2069c4;
+  --cream: #fbf6e6;
+  --ink: #10181e;
+  --panel: #2b383d;
+  --panel-deep: #1b2529;
+  --gold: #ffc94a;
+  --card-w: 4.75rem;
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  overflow-x: clip;
+  background: radial-gradient(circle, #5a2434, #16202f);
+  color: var(--cream);
+  font-family: var(--font-hud);
+  font-size: 1.3rem;
+  line-height: 1.25;
+}
+
+.swirl {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+/* Screen lines and dark corners. */
+.shell::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, rgb(0 0 0 / 0.13) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 60%, rgb(0 0 0 / 0.4));
+}
+
+.shell :focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.header {
+  padding: var(--s-2) var(--gutter);
+}
+
+.header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--cream);
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+.main {
+  width: 100%;
+  max-width: 68rem;
+  flex: 1;
+  margin-inline: auto;
+  padding: 0 var(--gutter) var(--s-8);
+}
+
+/* ─── Buttons ───────────────────────────────────────────────────────────── */
+.btn {
+  --tone: #52666d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.25rem;
+  min-width: 0;
+  padding: var(--s-2) var(--s-4);
+  border: 0;
+  border-radius: 0.6rem;
+  background: var(--tone);
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--tone), #000 45%), 0 8px 0 rgb(0 0 0 / 0.3);
+  color: #fff;
+  font-size: 1.5rem;
+  line-height: 1;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgb(0 0 0 / 0.45);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 80ms, box-shadow 80ms, filter 120ms;
+}
+
+.btn[data-tone="blue"], .btn[data-color="blue"] { --tone: #1c6fc4; }
+.btn[data-tone="red"], .btn[data-color="red"] { --tone: #cf3a3f; }
+.btn[data-tone="orange"] { --tone: #b95c00; }
+.btn[data-color="green"] { --tone: #22804f; }
+.btn[data-color="yellow"] { --tone: var(--card-yellow); color: var(--ink); text-shadow: none; }
+
+.btn:active:not(:disabled) {
+  transform: translateY(5px);
+  box-shadow: 0 0 0 color-mix(in srgb, var(--tone), #000 45%), 0 3px 0 rgb(0 0 0 / 0.3);
+}
+
+.btn:disabled {
+  --tone: #3b484d;
+  color: #a9b6ba;
+  cursor: not-allowed;
+}
+
+.btn[data-hot="true"]:not(:disabled) {
+  animation: throb 700ms ease-in-out infinite alternate;
+}
+
+@media (hover: hover) {
+  .btn:hover:not(:disabled) { filter: brightness(1.15); }
+}
+
+/* ─── Menus ─────────────────────────────────────────────────────────────── */
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+  width: 100%;
+  max-width: 34rem;
+  margin-inline: auto;
+}
+
+.title {
+  font-size: 3rem;
+  font-weight: 400;
+  line-height: 1;
+  text-align: center;
+  text-shadow: 0 4px 0 var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.logo {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--s-4);
+}
+
+.logo .face {
+  width: clamp(4.25rem, 21vw, 6.5rem);
+  margin-inline: -0.2rem;
+  animation: float 2.6s ease-in-out infinite alternate;
+}
+
+.logo .face:nth-child(1) { --tilt: -10deg; }
+.logo .face:nth-child(2) { --tilt: -3deg; animation-delay: -0.8s; }
+.logo .face:nth-child(3) { --tilt: 4deg; animation-delay: -1.6s; }
+.logo .face:nth-child(4) { --tilt: 11deg; animation-delay: -2.4s; }
+
+.logo .value {
+  font-size: clamp(4rem, 20vw, 6.5rem);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  border: 3px solid var(--cream);
+  border-radius: 0.9rem;
+  background: var(--panel);
+  box-shadow: 0 7px 0 rgb(0 0 0 / 0.4);
+}
+
+.panel h2 {
+  font-size: 1.9rem;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+.note,
+.check small {
+  font-size: 1.15rem;
+  color: #c3d0d3;
+}
+
+.note {
+  overflow-wrap: anywhere;
+}
+
+.error {
+  color: #ffb3a8;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.row .field {
+  flex: 1 1 9rem;
+}
+
+/* Above 16px, so iOS does not zoom in on focus. */
+.field input {
+  width: 100%;
+  height: 3.25rem;
+  padding-inline: var(--s-3);
+  border: 0;
+  border-radius: 0.6rem;
+  background: var(--panel-deep);
+  box-shadow: inset 0 4px 0 rgb(0 0 0 / 0.35);
+  color: #fff;
+  font-size: 1.4rem;
+}
+
+.field input::placeholder {
+  color: #9fb0b5;
+}
+
+.field .codeInput {
+  min-width: 8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.3em;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 3.5rem;
+  padding: var(--s-1) var(--s-3) var(--s-2);
+  border-radius: 0.6rem;
+  background: var(--panel-deep);
+}
+
+.rules {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rules legend {
+  color: var(--gold);
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding-block: var(--s-3);
+  cursor: pointer;
+}
+
+.rules:disabled .check {
+  cursor: default;
+}
+
+.check input {
+  flex-shrink: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: 0;
+  accent-color: var(--gold);
+}
+
+.check span,
+.check small {
+  display: block;
+}
+
+.code {
+  font-size: 4.5rem;
+  line-height: 0.9;
+  letter-spacing: 0.15em;
+  color: var(--gold);
+  text-shadow: 0 4px 0 var(--ink);
+}
+
+.link {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.shell summary {
+  padding-block: var(--s-3);
+  cursor: pointer;
+}
+
+.qr {
+  display: block;
+  width: min(100%, 16rem);
+  height: auto;
+  border-radius: 0.6rem;
+}
+
+/* ─── Cards ─────────────────────────────────────────────────────────────── */
+.face,
+.back {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--card-w);
+  aspect-ratio: 5 / 7;
+  border: 0.25rem solid var(--cream);
+  border-radius: 0.55rem;
+  box-shadow: 0 4px 0 rgb(0 0 0 / 0.4);
+  user-select: none;
+}
+
+.face {
+  color: #fff;
+  font-family: var(--font-hud);
+  line-height: 1;
+  text-shadow: 0 2px 0 rgb(0 0 0 / 0.45);
+}
+
+.face[data-color="red"], .facts [data-color="red"] dd { background-color: var(--card-red); }
+.face[data-color="yellow"], .facts [data-color="yellow"] dd { background-color: var(--card-yellow); color: var(--ink); text-shadow: none; }
+.face[data-color="green"], .facts [data-color="green"] dd { background-color: var(--card-green); }
+.face[data-color="blue"], .facts [data-color="blue"] dd { background-color: var(--card-blue); }
+
+/* A checker of small pixels, so the paint looks printed. */
+.face:not([data-color="wild"]) {
+  background-image: repeating-conic-gradient(rgb(255 255 255 / 0.07) 0 25%, transparent 0 50%);
+  background-size: 0.5rem 0.5rem;
+}
+
+.face[data-color="wild"] {
+  background: conic-gradient(var(--card-blue) 0 25%, var(--card-green) 0 50%, var(--card-yellow) 0 75%, var(--card-red) 0);
+}
+
+.value {
+  font-size: 3.25rem;
+}
+
+.value svg {
+  width: 2.25rem;
+  height: 2.25rem;
+  stroke-width: 3;
+}
+
+.corner {
+  position: absolute;
+  top: 0.15rem;
+  left: 0.2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 1.35rem;
+  line-height: 0.8;
+}
+
+.corner svg {
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 3;
+}
+
+.corner small {
+  margin-top: 0.15rem;
+  font-size: 1rem;
+}
+
+.face[data-color="wild"] .corner,
+.face[data-color="wild"] .value {
+  padding: 0.15rem 0.2rem;
+  border-radius: 0.3rem;
+  background: var(--ink);
+}
+
+.back {
+  background:
+    repeating-conic-gradient(#b3303a 0 25%, #8c2130 0 50%) center / 0.75rem 0.75rem;
+}
+
+/* ─── Table ─────────────────────────────────────────────────────────────── */
+.table {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.side {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border-radius: 0.9rem;
+  background: var(--panel);
+  box-shadow: 0 6px 0 rgb(0 0 0 / 0.4);
+}
+
+.status {
+  font-size: 1.8rem;
+  line-height: 1;
+  overflow-wrap: anywhere;
+}
+
+.status span {
+  display: inline-block;
+  animation: pop 320ms ease-out;
+}
+
+.status[data-turn="true"],
+.status[data-over="true"] {
+  color: var(--gold);
+  text-shadow: 0 3px 0 var(--ink);
+}
+
+.status[data-over="true"] {
+  font-size: 2.75rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--s-2);
+  margin: 0;
+  text-align: center;
+}
+
+.facts dt {
+  font-size: 1.1rem;
+  color: #c3d0d3;
+}
+
+.facts dd {
+  margin: 0;
+  padding: 0.2rem;
+  border-radius: 0.5rem;
+  background: var(--panel-deep);
+  font-size: 1.6rem;
+  line-height: 1.1;
+  animation: pop 320ms ease-out;
+}
+
+.facts [data-hot="true"] dd {
+  background: #cf3a3f;
+}
+
+.log {
+  min-height: 2.9rem;
+  font-size: 1.15rem;
+  color: #dbe4e6;
+}
+
+/* Phones show the last two moves, so the hand stays in view. */
+.log li:nth-last-child(n + 3) {
+  display: none;
+}
+
+.felt {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.opponents {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
+.opponents li {
+  display: flex;
+  max-width: 13rem;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--s-2) var(--s-3);
+  border: 3px solid transparent;
+  border-radius: 0.8rem;
+  background: rgb(16 24 30 / 0.78);
+  font-size: 1.15rem;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.opponents li[data-turn="true"] {
+  border-color: var(--gold);
+  animation: throb 700ms ease-in-out infinite alternate;
+}
+
+.opponents strong {
+  font-size: 1.35rem;
+  font-weight: 400;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.opponents b {
+  display: inline-block;
+  font-weight: 400;
+  color: var(--gold);
+  animation: pop 320ms ease-out;
+}
+
+.backs {
+  --card-w: 1.7rem;
+  display: flex;
+  justify-content: center;
+}
+
+.backs .back {
+  border-width: 2px;
+  border-radius: 0.25rem;
+  background-size: 0.4rem 0.4rem;
+}
+
+.backs .back + .back {
+  margin-left: -1rem;
+}
+
+.center {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: var(--s-8);
+  padding-block: var(--s-2);
+}
+
+.deck {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 120ms;
+}
+
+.deck .back {
+  box-shadow: 3px 3px 0 #d9d2bd, 6px 6px 0 #a9a28e, 6px 10px 0 rgb(0 0 0 / 0.4);
+}
+
+.deck > span:last-child {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: fit-content;
+  height: fit-content;
+  padding: 0 0.4rem;
+  border-radius: 0.3rem;
+  background: var(--ink);
+}
+
+.deck:disabled {
+  cursor: default;
+}
+
+.deck:active:not(:disabled) {
+  transform: translateY(4px);
+}
+
+.pile {
+  position: relative;
+  width: var(--card-w);
+  aspect-ratio: 5 / 7;
+}
+
+.pile > * {
+  position: absolute;
+  inset: 0;
+}
+
+.shout {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  font-size: 5rem;
+  line-height: 1;
+  white-space: nowrap;
+  text-transform: uppercase;
+  text-shadow: 0 4px 0 var(--ink), 0 0 6px var(--ink), 3px 0 0 var(--ink), -3px 0 0 var(--ink);
+  pointer-events: none;
+  animation: shout 1.1s ease-out both;
+}
+
+/*
+ * Cards overlap once the row is full and wrap before a card's exposed strip
+ * gets narrower than a 44px tap target.
+ */
+.hand {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: var(--s-2);
+  padding: var(--s-3) calc(var(--card-w) - 2.75rem) var(--s-2) 0;
+}
+
+.hand li {
+  position: relative;
+  min-width: 2.75rem;
+  max-width: calc(var(--card-w) + 0.4rem);
+  flex: 1 1 2.75rem;
+}
+
+.hand li:hover,
+.hand li:focus-within {
+  z-index: 5;
+}
+
+.card {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  animation: wobble 3s ease-in-out calc(var(--i) * -0.37s) infinite alternate;
+}
+
+.card .face {
+  transition: transform 140ms cubic-bezier(0.3, 1.8, 0.5, 1), filter 160ms;
+}
+
+/* Dimmed, not transparent: overlapped cards must stay solid. */
+.card:disabled {
+  cursor: default;
+}
+
+.card:disabled .face {
+  filter: brightness(0.8);
+}
+
+.hand[data-turn="true"] .card:disabled .face {
+  filter: brightness(0.55) saturate(0.75);
+}
+
+.card:not(:disabled) .face {
+  transform: translateY(-0.5rem);
+  box-shadow: 0 0 0 3px var(--gold), 0 9px 0 rgb(0 0 0 / 0.4);
+}
+
+.card[aria-pressed="true"] .face {
+  transform: translateY(-1.1rem) scale(1.06);
+}
+
+@media (hover: hover) {
+  .card:not(:disabled):hover .face {
+    transform: translateY(-1.1rem) rotate(2deg) scale(1.08);
+  }
+}
+
+/* Stays under the thumb while a long hand scrolls behind it. */
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-inline: calc(-1 * var(--gutter));
+  padding: var(--s-3) var(--gutter) max(var(--s-4), env(safe-area-inset-bottom));
+  background: var(--panel-deep);
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+
+.actions .btn {
+  padding-inline: var(--s-1);
+  white-space: nowrap;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4) var(--s-3);
+  padding-block: var(--s-2);
+}
+
+.result {
+  width: 100%;
+  max-width: 34rem;
+  margin-inline: auto;
+}
+
+.score {
+  font-size: 3rem;
+  line-height: 1;
+  text-align: center;
+  color: var(--gold);
+  text-shadow: 0 3px 0 var(--ink);
+}
+
+.tally {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.tally th,
+.tally td {
+  padding: var(--s-2) var(--s-2) var(--s-2) 0;
+  border-bottom: 2px solid var(--panel-deep);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.tally thead th {
+  color: #c3d0d3;
+}
+
+.tally td:nth-child(2) {
+  font-size: 1.7rem;
+  color: var(--gold);
+}
+
+.manage {
+  max-width: 34rem;
+  margin: var(--s-4) auto 0;
+}
+
+.leave {
+  display: flex;
+  margin: var(--s-4) auto 0;
+}
+
+/* Small phones: keep the whole hand above the action bar. */
+@media (max-width: 899px) and (max-height: 700px) {
+  .shell {
+    --card-w: 4rem;
+  }
+
+  .table,
+  .felt {
+    gap: var(--s-2);
+  }
+
+  .side {
+    padding: var(--s-2) var(--s-3);
+  }
+
+  .facts dt,
+  .backs {
+    display: none;
+  }
+
+  .facts dd {
+    font-size: 1.35rem;
+  }
+
+  .log {
+    min-height: 1.45rem;
+  }
+
+  .log li:nth-last-child(n + 2) {
+    display: none;
+  }
+
+  .opponents li {
+    padding-block: var(--s-1);
+  }
+
+  .center {
+    padding-block: 0;
+  }
+
+  .value {
+    font-size: 2.75rem;
+  }
+}
+
+@media (min-width: 900px) {
+  .shell {
+    --card-w: 6.5rem;
+  }
+
+  .table {
+    display: grid;
+    grid-template-columns: 17rem minmax(0, 1fr);
+    gap: var(--s-8);
+    align-items: start;
+  }
+
+  .status {
+    min-height: 3.6rem;
+  }
+
+  .log {
+    min-height: 11rem;
+  }
+
+  .log li {
+    padding-block: var(--s-1);
+  }
+
+  .log li:nth-last-child(n + 3) {
+    display: list-item;
+  }
+
+  .felt {
+    gap: var(--s-6);
+  }
+
+  .value {
+    font-size: 4.5rem;
+  }
+
+  .value svg {
+    width: 3.25rem;
+    height: 3.25rem;
+  }
+
+  .shout {
+    font-size: 8rem;
+  }
+
+  .hand {
+    padding-block: var(--s-6) var(--s-8);
+  }
+
+  /* A held fan: the middle sits highest and the ends tilt out. */
+  .hand li {
+    transform: translateY(calc(var(--offset) * var(--offset) * 1.1rem)) rotate(calc(var(--offset) * 6deg));
+  }
+
+  .bar {
+    position: static;
+    margin-inline: 0;
+    padding: var(--s-3) var(--s-3) var(--s-4);
+    border-radius: 0.9rem;
+  }
+}
+
+/* ─── Motion ────────────────────────────────────────────────────────────── */
+@keyframes float {
+  from { transform: translateY(0.3rem) rotate(var(--tilt)); }
+  to { transform: translateY(-0.4rem) rotate(calc(var(--tilt) + 3deg)); }
+}
+
+@keyframes wobble {
+  from { transform: translateY(1px) rotate(-1.2deg); }
+  to { transform: translateY(-2px) rotate(1.2deg); }
+}
+
+@keyframes throb {
+  from { transform: scale(1); }
+  to { transform: scale(1.05); }
+}
+
+@keyframes pop {
+  0% { transform: scale(0.6); }
+  60% { transform: scale(1.2); }
+  100% { transform: scale(1); }
+}
+
+@keyframes shout {
+  0% { opacity: 0; transform: scale(2.4) rotate(-10deg); }
+  18% { opacity: 1; transform: scale(0.9) rotate(4deg); }
+  30%, 65% { opacity: 1; transform: scale(1) rotate(-3deg); }
+  100% { opacity: 0; transform: translateY(-2rem) scale(1.05) rotate(-3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell *,
+  .shell *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* The move log already says the same thing. */
+  .shout {
+    display: none;
+  }
+}
