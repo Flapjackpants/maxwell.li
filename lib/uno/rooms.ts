@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { isIPv6 } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { botAction } from "./bot.ts";
+import { CAT_MODE_OFF, nextCatMode, type CatState } from "./cat-mode.ts";
 import { clampChange, pairPoints } from "./elo.ts";
 import {
   applyAction,
@@ -37,8 +38,6 @@ const MAX_ROOMS = 500;
 const MAX_ROOMS_PER_NETWORK = 20;
 const MAX_SPECTATORS = 50;
 const MAX_BAD_CODES_PER_MINUTE = 30;
-/** Turning Wild +10 on and off three times in a row switches cat mode. */
-const CAT_MODE_FLIPS = 6;
 const CHAT_KEPT = 50;
 const CHAT_BURST = 5;
 const CHAT_BURST_MS = 10_000;
@@ -102,10 +101,8 @@ type Room = Settings & {
   network: string;
   visibility: Visibility;
   rules: Rules;
-  /** The secret video background, for private rooms only. */
-  catMode: boolean;
-  /** How often the host just flipped Wild +10 without changing another rule. */
-  tenFlips: number;
+  /** For private rooms only. */
+  cat: CatState;
   stage: Stage;
   players: Player[];
   /** They take free seats in this order when the next round starts. */
@@ -531,7 +528,7 @@ function viewRoom(room: Room, token: string | undefined, now: number): RoomView 
     turnTimer: room.turnTimer,
     rated: isRated(room),
     rules: room.rules,
-    catMode: room.catMode,
+    catMode: room.cat.on,
     stage: room.stage,
     seat,
     hostSeat: host,
@@ -590,8 +587,7 @@ function openRoom(
     code,
     version: 0,
     rated: false,
-    catMode: false,
-    tenFlips: 0,
+    cat: CAT_MODE_OFF,
     stage: "lobby",
     spectators: [],
     chat: [],
@@ -783,11 +779,7 @@ export function actInRoom(
     case "rules":
       requireHost();
       requireLobby();
-      room.tenFlips = action.rules.wildTen === room.rules.wildTen ? 0 : room.tenFlips + 1;
-      if (room.visibility === "private" && room.tenFlips === CAT_MODE_FLIPS) {
-        room.catMode = !room.catMode;
-        room.tenFlips = 0;
-      }
+      if (room.visibility === "private") room.cat = nextCatMode(room.cat, room.rules, action.rules);
       room.rules = action.rules;
       break;
     case "settings":

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { chooseAction } from "@/lib/uno/bot";
+import { CAT_MODE_OFF, nextCatMode } from "@/lib/uno/cat-mode";
 import { applyAction, DEFAULT_RULES, newGame, viewFor, type Action, type Color, type Game } from "@/lib/uno/engine";
 import { Modal } from "./Modal";
 import { RuleToggles } from "./RuleToggles";
@@ -18,16 +19,24 @@ const BOT_CATCH_MS = 2500;
 
 export function UnoSolo({
   onTint,
+  onCatMode,
   onExit,
 }: {
   onTint: (color: Color | null) => void;
+  onCatMode: (on: boolean) => void;
   onExit: () => void;
 }) {
   const [rules, setRules] = useState(DEFAULT_RULES);
+  const [cat, setCat] = useState(CAT_MODE_OFF);
   const [game, setGame] = useState<Game | null>(null);
   const [wins, setWins] = useState([0, 0]);
   const [lastWinner, setLastWinner] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onCatMode(cat.on);
+    return () => onCatMode(false);
+  }, [cat.on, onCatMode]);
 
   function commit(next: Game) {
     setGame(next);
@@ -74,7 +83,13 @@ export function UnoSolo({
         <h1 className={styles.title}>You vs. the bot</h1>
         <section>
 <div className={styles.panel}>
-            <RuleToggles rules={rules} onChange={setRules} />
+            <RuleToggles
+              rules={rules}
+              onChange={(next) => {
+                setCat(nextCatMode(cat, rules, next));
+                setRules(next);
+              }}
+            />
             <button type="button" className={styles.btn} data-tone="orange" onClick={deal}>
               Start
             </button>

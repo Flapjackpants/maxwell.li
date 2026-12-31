@@ -91,7 +91,7 @@ export function UnoClient({ initial, notice }: { initial: Screen; notice?: strin
           onQueue={queue}
         />
       )}
-      {screen.kind === "solo" && <UnoSolo onTint={setTint} onExit={openMenu} />}
+      {screen.kind === "solo" && <UnoSolo onTint={setTint} onCatMode={setCatMode} onExit={openMenu} />}
       {screen.kind === "join" && <JoinScreen signedIn={Boolean(account)} onRoom={openRoom} onBack={openMenu} />}
       {screen.kind === "menu" && (
         <Menu
