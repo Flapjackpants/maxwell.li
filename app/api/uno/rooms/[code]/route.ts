@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { CARDS, COLORS, DEFAULT_RULES, MAX_PLAYERS, type Rules } from "@/lib/uno/engine";
 import { actInRoom, getRoom, networkOf } from "@/lib/uno/rooms";
-import { playerToken, roomResponse } from "../shared";
+import { lobbySize } from "../schemas";
+import { playerToken, roomResponse, signedInMember } from "../shared";
 
 const seat = z.number().int().min(0).max(MAX_PLAYERS - 1);
 
@@ -18,7 +19,14 @@ const actionSchema = z.discriminatedUnion("type", [
     type: z.literal("rules"),
     rules,
   }),
+  z.object({
+    type: z.literal("settings"),
+    maxPlayers: lobbySize.nullable(),
+    turnTimer: z.boolean(),
+    rated: z.boolean(),
+  }),
   z.object({ type: z.literal("start") }),
+  z.object({ type: z.literal("skip") }),
   z.object({ type: z.literal("vote"), yes: z.boolean() }),
   z.object({ type: z.literal("kick"), seat }),
   z.object({ type: z.literal("leave") }),
@@ -52,5 +60,6 @@ export async function POST(request: NextRequest, { params }: Context) {
   }
   const token = playerToken(request) ?? crypto.randomUUID();
   const network = networkOf(request.headers.get("x-real-ip"));
-  return roomResponse(() => actInRoom(code, network, token, body.data), token);
+  const member = body.data.type === "join" ? await signedInMember(request) : null;
+  return roomResponse(() => actInRoom(code, network, token, body.data, Date.now(), member), token);
 }

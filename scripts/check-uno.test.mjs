@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { decodeJwt, SignJWT } from "jose";
 import {
   applyAction,
   canPlay,
@@ -13,7 +14,10 @@ import {
   viewFor,
 } from "../lib/uno/engine.ts";
 import { botAction, chooseAction, quickAction } from "../lib/uno/bot.ts";
-import { actInRoom, createRoom, getRoom, listRooms, networkOf } from "../lib/uno/rooms.ts";
+import { clampChange, pairPoints } from "../lib/uno/elo.ts";
+import { checkPassword, hashPassword } from "../lib/uno/password.ts";
+import { actInRoom, createRoom, getRoom, joinQueue, listRooms, networkOf, takeRatings } from "../lib/uno/rooms.ts";
+import { createUnoToken, verifyUnoToken } from "../lib/uno/session.ts";
 
 const ALL_RULES = Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, true]));
 
@@ -510,19 +514,29 @@ test("networks group by IPv4 address and by IPv6 /64", () => {
   assert.notEqual(networkOf("2001:db8:1:2::1"), networkOf("2001:db8:1:3::1"));
 });
 
+const accountIds = new Map();
+/** A signed-in player whose name is also their token. */
+function account(token, elo = 800) {
+  if (!accountIds.has(token)) accountIds.set(token, accountIds.size + 1);
+  return { id: accountIds.get(token), username: token, elo };
+}
+
 /** Opens a room with the given players and starts it when asked. */
-function openRoom(network, tokens, now, { isPrivate = false, start = false } = {}) {
-  const { code } = createRoom({ name: tokens[0], isPrivate, network, token: tokens[0] }, now);
-  for (const token of tokens.slice(1)) actInRoom(code, network, token, { type: "join", name: token }, now);
+function openRoom(network, tokens, now, { visibility = "network", start = false, guests = [] } = {}) {
+  const member = (token) => (visibility === "public" && !guests.includes(token) ? account(token) : null);
+  const { code } = createRoom({ name: tokens[0], visibility, network, token: tokens[0], member: member(tokens[0]) }, now);
+  for (const token of tokens.slice(1)) {
+    actInRoom(code, network, token, { type: "join", name: token }, now, member(token));
+  }
   if (start) actInRoom(code, network, tokens[0], { type: "start" }, now);
   return code;
 }
 
-test("public rooms list on their network only, private rooms never list but open by code", () => {
+test("network rooms list on their network only, private rooms never list but open by code", () => {
   const open = openRoom("net-a", ["ann"], 1000);
-  const secret = openRoom("net-a", ["bob"], 1000, { isPrivate: true });
-  assert.deepEqual(listRooms("net-a", 1000).map((room) => room.code), [open]);
-  assert.deepEqual(listRooms("net-b", 1000), []);
+  const secret = openRoom("net-a", ["bob"], 1000, { visibility: "private" });
+  assert.deepEqual(listRooms("net-a", false, 1000).nearby.map((room) => room.code), [open]);
+  assert.deepEqual(listRooms("net-b", false, 1000).nearby, []);
   assert.equal(getRoom(secret, "net-b", undefined, 1000).joined, false);
   const joined = actInRoom(secret.toLowerCase(), "net-b", "cat", { type: "join", name: "Cat" }, 1000);
   assert.equal(joined.joined, true);
@@ -530,7 +544,7 @@ test("public rooms list on their network only, private rooms never list but open
 });
 
 test("blank names are generated and repeated names get a number", () => {
-  const { code } = createRoom({ name: "", isPrivate: false, network: "net-names", token: "a" }, 1000);
+  const { code } = createRoom({ name: "", visibility: "network", network: "net-names", token: "a" }, 1000);
   actInRoom(code, "net-names", "b", { type: "join", name: "Max" }, 1000);
   const room = actInRoom(code, "net-names", "c", { type: "join", name: "max" }, 1000);
   assert.match(room.players[0].name, /^\w+ \w+$/);
@@ -560,38 +574,228 @@ function finish(code, network, tokens, now) {
   }
 }
 
-test("yes voters replay in the same room and the tally carries over", () => {
+test("the break lasts a minute, then yes voters replay and the tally carries over", () => {
   const tokens = ["ann", "bob", "cat"];
   const code = openRoom("net-vote", tokens, 1000, { start: true });
   const over = finish(code, "net-vote", tokens, 1000);
   assert.equal(over.stage, "voting");
-  assert.equal(over.voteSecondsLeft, 30);
+  assert.equal(over.secondsLeft, 60);
   assert.equal(over.players.reduce((sum, player) => sum + player.wins, 0), 1);
 
-  actInRoom(code, "net-vote", "ann", { type: "vote", yes: true }, 2000);
-  assert.equal(actInRoom(code, "net-vote", "bob", { type: "vote", yes: true }, 2000).stage, "voting");
-  assert.equal(getRoom(code, "net-vote", "ann", 30_999).stage, "voting");
-  const again = getRoom(code, "net-vote", "ann", 31_000);
+  for (const token of ["ann", "bob"]) actInRoom(code, "net-vote", token, { type: "vote", yes: true }, 2000);
+  assert.equal(actInRoom(code, "net-vote", "cat", { type: "vote", yes: false }, 2000).stage, "voting");
+  assert.equal(getRoom(code, "net-vote", "ann", 60_999).stage, "voting");
+  const again = getRoom(code, "net-vote", "ann", 61_000);
   assert.equal(again.stage, "playing");
   assert.deepEqual(again.players.map((player) => player.name), ["ann", "bob"]);
   assert.deepEqual(
     again.players.map((player) => player.wins),
     over.players.slice(0, 2).map((player) => player.wins),
   );
-  assert.equal(getRoom(code, "net-vote", "cat", 31_000).joined, false);
+  assert.equal(getRoom(code, "net-vote", "cat", 61_000).joined, false);
 });
 
-test("a rematch starts early once everyone voted, and never with one yes", () => {
-  const early = openRoom("net-early", ["ann", "bob"], 1000, { start: true });
-  finish(early, "net-early", ["ann", "bob"], 1000);
-  actInRoom(early, "net-early", "ann", { type: "vote", yes: true }, 1000);
-  assert.equal(actInRoom(early, "net-early", "bob", { type: "vote", yes: true }, 1000).stage, "playing");
+test("only the host skips the break, and one player left over goes back to the lobby", () => {
+  const code = openRoom("net-skip", ["ann", "bob"], 1000, { start: true });
+  finish(code, "net-skip", ["ann", "bob"], 1000);
+  actInRoom(code, "net-skip", "bob", { type: "vote", yes: true }, 1000);
+  assert.throws(() => actInRoom(code, "net-skip", "bob", { type: "skip" }, 1000), /Only the host/);
+  assert.equal(actInRoom(code, "net-skip", "ann", { type: "skip" }, 1000).stage, "playing");
 
   const alone = openRoom("net-alone", ["ann", "bob"], 1000, { start: true });
   finish(alone, "net-alone", ["ann", "bob"], 1000);
-  actInRoom(alone, "net-alone", "ann", { type: "vote", yes: true }, 1000);
-  assert.equal(getRoom(alone, "net-alone", "ann", 31_000).stage, "closed");
-  assert.throws(() => actInRoom(alone, "net-alone", "bob", { type: "vote", yes: true }, 31_000), /over/);
+  actInRoom(alone, "net-alone", "bob", { type: "vote", yes: true }, 1000);
+  const lobby = getRoom(alone, "net-alone", "bob", 61_000);
+  assert.equal(lobby.stage, "lobby");
+  assert.deepEqual(lobby.players.map((player) => player.name), ["bob"]);
+
+  const nobody = openRoom("net-nobody", ["ann", "bob"], 1000, { start: true });
+  finish(nobody, "net-nobody", ["ann", "bob"], 1000);
+  actInRoom(nobody, "net-nobody", "ann", { type: "vote", yes: false }, 1000);
+  assert.equal(actInRoom(nobody, "net-nobody", "bob", { type: "vote", yes: false }, 1000).stage, "closed");
+});
+
+test("the last winner starts the rematch when that rule is on", () => {
+  for (let i = 0; i < 8; i += 1) {
+    const tokens = ["ann", "bob", "cat", "dan"];
+    const code = openRoom("net-starter", tokens, 1000);
+    actInRoom(code, "net-starter", "ann", { type: "rules", rules: { ...DEFAULT_RULES, winnerStarts: true } }, 1000);
+    actInRoom(code, "net-starter", "ann", { type: "start" }, 1000);
+    const over = finish(code, "net-starter", tokens, 1000);
+    for (const token of tokens) actInRoom(code, "net-starter", token, { type: "vote", yes: true }, 1000);
+    const again = actInRoom(code, "net-starter", "ann", { type: "skip" }, 1000);
+    assert.equal(again.game.turn, over.game.winner);
+    for (const token of tokens) actInRoom(code, "net-starter", token, { type: "leave" }, 1000);
+  }
+});
+
+test("latecomers watch without seeing hands, then play the next round", () => {
+  const code = openRoom("net-watch", ["ann", "bob"], 1000, { start: true });
+  const watching = actInRoom(code, "net-watch", "cat", { type: "join", name: "cat" }, 1000);
+  assert.equal(watching.seat, -1);
+  assert.equal(watching.spectators, 1);
+  assert.deepEqual(watching.game.hand, []);
+  assert.throws(() => actInRoom(code, "net-watch", "cat", { type: "draw" }, 1000), /watching/);
+  finish(code, "net-watch", ["ann", "bob"], 1000);
+  actInRoom(code, "net-watch", "ann", { type: "vote", yes: true }, 1000);
+  const next = actInRoom(code, "net-watch", "ann", { type: "skip" }, 1000);
+  assert.deepEqual(next.players.map((player) => player.name), ["ann", "cat"]);
+  assert.equal(getRoom(code, "net-watch", "cat", 1000).seat, 1);
+});
+
+test("lobby size limits players and spectators wait for a free seat", () => {
+  const code = openRoom("net-size", ["ann", "bob", "cat"], 1000);
+  const settings = { type: "settings", turnTimer: false, rated: false };
+  assert.throws(() => actInRoom(code, "net-size", "ann", { ...settings, maxPlayers: 2 }, 1000), /more players/);
+  actInRoom(code, "net-size", "ann", { type: "kick", seat: 2 }, 1000);
+  actInRoom(code, "net-size", "ann", { ...settings, maxPlayers: 2 }, 1000);
+  assert.throws(() => actInRoom(code, "net-size", "dan", { type: "join", name: "dan" }, 1000), /full/);
+  actInRoom(code, "net-size", "ann", { type: "start" }, 1000);
+  actInRoom(code, "net-size", "dan", { type: "join", name: "dan" }, 1000);
+  finish(code, "net-size", ["ann", "bob"], 1000);
+  for (const token of ["ann", "bob"]) actInRoom(code, "net-size", token, { type: "vote", yes: true }, 1000);
+  const next = actInRoom(code, "net-size", "ann", { type: "skip" }, 1000);
+  assert.equal(next.players.length, 2);
+  assert.equal(next.spectators, 1);
+});
+
+test("public games need an account to host and hide their code from guests", () => {
+  assert.throws(() => createRoom({ name: "", visibility: "public", network: "net-p", token: "x" }, 1000), /Sign in/);
+  const code = openRoom("net-p", ["pam"], 1000, { visibility: "public" });
+  const find = (signedIn) => listRooms("elsewhere", signedIn, 1000).public.filter((room) => room.host === "pam");
+  assert.deepEqual(find(true).map((room) => room.code), [code]);
+  assert.deepEqual(find(false).map((room) => room.code), [null]);
+  assert.throws(() => actInRoom(code, "net-p", "other-browser", { type: "join", name: "" }, 1000, account("pam")), /already in/);
+});
+
+test("ELO can be turned on for private lobbies only while everyone is signed in", () => {
+  const code = createRoom({ name: "", visibility: "private", network: "net-r", token: "rae", member: account("rae") }, 1000).code;
+  const on = { type: "settings", maxPlayers: null, turnTimer: false, rated: true };
+  actInRoom(code, "net-r", "guest", { type: "join", name: "guest" }, 1000);
+  assert.throws(() => actInRoom(code, "net-r", "rae", on, 1000), /signed in/);
+  actInRoom(code, "net-r", "rae", { type: "kick", seat: 1 }, 1000);
+  assert.equal(actInRoom(code, "net-r", "rae", on, 1000).rated, true);
+  assert.throws(() => actInRoom(code, "net-r", "guest", { type: "join", name: "guest" }, 1000), /Sign in/);
+});
+
+test("points are zero-sum, favor upsets, count half against bots and stay in range", () => {
+  const person = (elo) => ({ elo, bot: false });
+  assert.equal(pairPoints(person(800), person(800), 2), 16);
+  assert.equal(Math.round(pairPoints(person(800), person(800), 32) * 31), 80);
+  assert.ok(pairPoints(person(800), person(1200), 2) > pairPoints(person(1200), person(800), 2));
+  assert.equal(pairPoints(person(800), { elo: 800, bot: true }, 2), 8);
+  assert.equal(clampChange(2495, 16), 5);
+  assert.equal(clampChange(3, -16), -3);
+});
+
+test("a public round moves ELO, and guests do not count", () => {
+  takeRatings();
+  const tokens = ["eli", "fay", "guest"];
+  const code = openRoom("net-elo", tokens, 1000, { visibility: "public", start: true, guests: ["guest"] });
+  const over = finish(code, "net-elo", tokens, 1000);
+  const changes = takeRatings();
+  if (over.players[over.game.winner].name === "guest") {
+    assert.deepEqual(changes, []);
+  } else {
+    assert.deepEqual(changes.map(({ change, won }) => [change, won]), [[16, true], [-16, false]]);
+    assert.equal(over.players[2].eloChange, null);
+  }
+});
+
+test("leaving a rated game loses at once, being kicked costs nothing", () => {
+  takeRatings();
+  const code = openRoom("net-quit", ["gus", "hal", "ivy"], 1000, { visibility: "public", start: true });
+  actInRoom(code, "net-quit", "ivy", { type: "leave" }, 1000);
+  const [quit, ...rest] = takeRatings();
+  assert.equal(quit.accountId, account("ivy").id);
+  assert.ok(quit.change < 0 && !quit.won);
+  assert.deepEqual(rest, []);
+
+  const kicked = openRoom("net-kick", ["gus", "hal"], 1000, { visibility: "public", start: true });
+  assert.equal(actInRoom(kicked, "net-kick", "gus", { type: "kick", seat: 1 }, 1000).stage, "voting");
+  assert.deepEqual(takeRatings(), []);
+});
+
+test("disconnecting from a rated game for two minutes is a loss", () => {
+  takeRatings();
+  const code = openRoom("net-gone", ["jan", "kim"], 1000, { visibility: "public", start: true });
+  assert.equal(getRoom(code, "net-gone", "jan", 121_000).stage, "playing");
+  assert.equal(getRoom(code, "net-gone", "jan", 121_001).stage, "voting");
+  assert.deepEqual(takeRatings().map(({ accountId }) => accountId).sort(), [account("jan").id, account("kim").id].sort());
+});
+
+test("the turn timer plays for someone who does nothing, and the host can turn it off", () => {
+  const poll = (code, network, now) => ["lea", "moe"].map((token) => getRoom(code, network, token, now))[0];
+  const code = openRoom("net-timer", ["lea", "moe"], 1000, { visibility: "public", start: true });
+  assert.equal(poll(code, "net-timer", 20_000).turnSecondsLeft, 11);
+  const before = poll(code, "net-timer", 30_999).game;
+  assert.equal(before.eventCount, 0);
+  const after = poll(code, "net-timer", 31_000).game;
+  assert.ok(after.eventCount > 0);
+  assert.notEqual(after.turn, before.turn);
+
+  const calm = openRoom("net-calm", ["lea", "moe"], 1000, { visibility: "public" });
+  actInRoom(calm, "net-calm", "lea", { type: "settings", maxPlayers: null, turnTimer: false, rated: true }, 1000);
+  actInRoom(calm, "net-calm", "lea", { type: "start" }, 1000);
+  for (let now = 1000; now < 90_000; now += 20_000) poll(calm, "net-calm", now);
+  assert.equal(poll(calm, "net-calm", 90_000).game.eventCount, 0);
+});
+
+test("a queue starts when it is full, and never lists or admits outsiders", () => {
+  const enter = (token, now = 1000) => joinQueue({ size: 2, ruleset: "tournament", token, member: account(token) }, now);
+  const first = enter("nia");
+  assert.equal(first.stage, "lobby");
+  assert.equal(first.secondsLeft, 30);
+  assert.equal(first.hostSeat, -1);
+  assert.throws(() => actInRoom(first.code, "q", "eve", { type: "join", name: "" }, 1000, account("eve")), /not open/);
+  assert.throws(() => actInRoom(first.code, "q", "nia", { type: "start" }, 1000), /Only the host/);
+  const started = enter("oli");
+  assert.equal(started.code, first.code);
+  assert.equal(started.stage, "playing");
+  assert.equal(started.rules.shuffleHands, false);
+  const over = finish(first.code, "q", ["nia", "oli"], 1000);
+  assert.equal(over.stage, "closed");
+});
+
+test("a queue that runs out of time fills with bots of average ELO, and they play", () => {
+  const enter = (token, elo) =>
+    joinQueue({ size: 4, ruleset: "party", token, member: account(token, elo) }, 1000);
+  const { code } = enter("pia", 1000);
+  assert.equal(enter("quin", 600).code, code);
+  const both = (now) => ["pia", "quin"].map((token) => getRoom(code, "q", token, now))[0];
+  assert.equal(both(60_999).stage, "lobby");
+  const started = both(61_000);
+  assert.equal(started.stage, "playing");
+  assert.equal(started.rules.colorRoulette, true);
+  assert.deepEqual(started.players.filter((player) => player.bot).map((player) => player.elo), [800, 800]);
+  let now = 61_000;
+  while (both(now).stage === "playing" && now < 5_000_000) now += 1000;
+  const over = both(now);
+  assert.equal(over.stage, "closed");
+  assert.ok(over.game.log.length > 0);
+});
+
+test("passwords verify only against their own hash", async () => {
+  const hash = await hashPassword("correct horse");
+  assert.equal(await checkPassword("correct horse", hash), true);
+  assert.equal(await checkPassword("wrong horse", hash), false);
+  assert.equal(await checkPassword("correct horse", null), false);
+  assert.notEqual(hash, await hashPassword("correct horse"));
+});
+
+test("UNO and shop sessions never pass for each other", async () => {
+  process.env.SESSION_SECRET = "test-secret-that-is-long-enough-for-hs256";
+  const token = await createUnoToken(42);
+  assert.equal(await verifyUnoToken(token), 42);
+  assert.equal(await verifyUnoToken(`${token}x`), null);
+  assert.equal(await verifyUnoToken(undefined), null);
+  // The shop accepts only tokens that carry all four of these claims.
+  const claims = decodeJwt(token);
+  for (const claim of ["userId", "discordId", "username", "isAdmin"]) assert.equal(claim in claims, false);
+  const shopToken = await new SignJWT({ userId: 1, discordId: "1", username: "x", isAdmin: true, accountId: 42 })
+    .setProtectedHeader({ alg: "HS256" })
+    .sign(new TextEncoder().encode(process.env.SESSION_SECRET));
+  assert.equal(await verifyUnoToken(shopToken), null);
 });
 
 test("the server draws for an away player, but not for one who just came back", () => {
