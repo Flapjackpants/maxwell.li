@@ -42,6 +42,19 @@ const GH = "https://github.com/Flapjackpants";
 /** Original collection rendered directly by the retro homepage. */
 export const PROJECTS = [
   {
+    id: "uno",
+    title: "UNO",
+    description:
+      "Multiplayer UNO built into this site, with public lobbies, a ranked queue, house rules, and bots that fill the empty seats. Built in December 2026.",
+    detail:
+      "UNO runs in the browser at /uno. You can host a game for everyone, for people on your network, or behind a code, or join the ranked queue for 2 to 32 players. If the queue doesn't fill in time, bots take the empty seats. You can also play one-on-one against a bot.\n\nHosts can turn on house rules such as stacking penalties, swapping hands on a 7, and playing sets of matching cards. Special cards add +6s, +10s, hand shuffles, and color roulette. Accounts keep an ELO rating, and there's chat, spectating, a turn timer, and a rematch vote after each round.\n\nThe stronger bots see only what a player in their seat could see. They deal the hidden cards at random in ways that fit what has been played, play those games out, and pick the move that wins most often. Queue bots play at the average rating of the people in the match, so lower-rated ones search less and make more random moves.",
+    imageUrl: "/uno.webp",
+    imageAlt:
+      "A three-player UNO game over a swirling green background: two opponents' card backs fanned out at the top, the deck and a green 8 in the middle, and a hand of three 7s, a wild, and two +4 cards at the bottom.",
+    tags: ["TypeScript", "Next.js", "Framer Motion", "Monte Carlo"],
+    liveUrl: "/uno",
+  },
+  {
     id: "ppn",
     title: "Prairie PvP Network",
     description:
