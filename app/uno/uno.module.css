@@ -13,6 +13,7 @@
   --panel-deep: #1b2529;
   --gold: #ffc94a;
   --card-w: 4.75rem;
+  --header-room: 3.75rem;
 
   position: relative;
   isolation: isolate;
@@ -54,6 +55,7 @@
 }
 
 .header {
+  height: var(--header-room);
   padding: var(--s-2) var(--gutter);
 }
 
@@ -66,11 +68,15 @@
 }
 
 .main {
+  display: flex;
   width: 100%;
-  max-width: 68rem;
+  max-width: 84rem;
   flex: 1;
+  flex-direction: column;
+  justify-content: safe center;
   margin-inline: auto;
-  padding: 0 var(--gutter) var(--s-8);
+  /* As tall as the header, so the content sits in the middle of the screen. */
+  padding: 0 var(--gutter) var(--header-room);
 }
 
 /* ─── Buttons ───────────────────────────────────────────────────────────── */
@@ -264,8 +270,44 @@
   border: 0;
 }
 
-.rules legend {
+.dropdown {
+  border-radius: 0.6rem;
+  background: var(--panel-deep);
+}
+
+.dropdown summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 3.25rem;
+  padding: var(--s-2) var(--s-3);
+  list-style: none;
+}
+
+.dropdown summary::-webkit-details-marker {
+  display: none;
+}
+
+.dropdown summary small {
+  display: block;
+  font-size: 1.15rem;
   color: var(--gold);
+}
+
+.dropdown summary svg {
+  flex-shrink: 0;
+  transition: transform 140ms;
+}
+
+.dropdown[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.dropdown .rules {
+  max-height: min(22rem, 50dvh);
+  padding: 0 var(--s-3);
+  overflow-y: auto;
+  border-top: 2px solid var(--panel);
 }
 
 .check {
@@ -692,6 +734,46 @@
   gap: var(--s-3);
 }
 
+/* With automatic draw and UNO, only Draw or Keep is left. */
+.actions[data-automatic="true"] {
+  grid-template-columns: 1fr;
+}
+
+.tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  padding-block: var(--s-2);
+}
+
+.tray li {
+  --card-w: 2.9rem;
+  display: flex;
+  align-items: center;
+}
+
+.tray .value {
+  display: none;
+}
+
+.tray .corner {
+  position: static;
+  font-size: 2rem;
+}
+
+.tray button {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--gold);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
 .actions .btn {
   padding-inline: var(--s-1);
   white-space: nowrap;
@@ -787,6 +869,23 @@
     padding-block: var(--s-1);
   }
 
+  /* The set tray must leave the hand visible, so more cards can be tapped. */
+  .hint[data-valid="true"] {
+    display: none;
+  }
+
+  .tray {
+    padding-block: 0;
+  }
+
+  .tray li {
+    --card-w: 2.2rem;
+  }
+
+  .tray .corner {
+    font-size: 1.4rem;
+  }
+
   .center {
     padding-block: 0;
   }
@@ -805,7 +904,7 @@
     display: grid;
     grid-template-columns: 17rem minmax(0, 1fr);
     gap: var(--s-8);
-    align-items: start;
+    align-items: center;
   }
 
   .status {
@@ -855,6 +954,13 @@
     margin-inline: 0;
     padding: var(--s-3) var(--s-3) var(--s-4);
     border-radius: 0.9rem;
+  }
+}
+
+/* An empty third column as wide as the side panel puts the cards mid-screen. */
+@media (min-width: 1200px) {
+  .table {
+    grid-template-columns: 17rem minmax(0, 1fr) 17rem;
   }
 }
 

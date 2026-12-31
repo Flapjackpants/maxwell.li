@@ -13,7 +13,7 @@ import {
 import { chooseAction } from "../lib/uno/bot.ts";
 import { actInRoom, createRoom, getRoom, listRooms, networkOf } from "../lib/uno/rooms.ts";
 
-const ALL_RULES = { stackSame: true, fourOnTwo: true, counterDraws: true, sevenZero: true };
+const ALL_RULES = Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, true]));
 
 function seeded(seed) {
   let a = seed;
@@ -38,7 +38,8 @@ function setup({ hands, top = "red 5", rules = {}, turn = 0 }) {
     }
     throw new Error(`no card left: ${name}`);
   };
-  const game = newGame(hands.length, { ...DEFAULT_RULES, ...rules }, seeded(1));
+  const game = newGame(hands.length, DEFAULT_RULES, seeded(1));
+  game.rules = { ...DEFAULT_RULES, ...rules };
   const discard = [take(top)];
   game.hands = hands.map((hand) => hand.map(take));
   game.discard = discard;
@@ -164,6 +165,73 @@ test("7 swaps, 0 rotates, and going out on a 7 wins before any swap", () => {
   const out = setup({ hands: [["red 7"], ["blue 1", "blue 2"]], rules });
   assert.equal(play(out, 0, 0), null);
   assert.equal(out.winner, 0);
+});
+
+test("a set of one number moves the color from its first card to its last", () => {
+  const hands = [["blue 2", "yellow 2", "red 2", "blue 9", "green 4"], ["red 3", "red 4"]];
+  const game = setup({ hands, top: "blue 5", rules: { sets: true } });
+  const [blue2, yellow2, red2, blue9] = game.hands[0];
+  const set = (card, then) => applyAction(game, 0, { type: "play", card, then });
+  assert.match(set(yellow2, [blue2]), /cannot play/);
+  assert.match(set(blue2, [blue9]), /together/);
+  assert.match(set(blue2, [blue2]), /together/);
+  assert.match(set(blue2, [game.hands[1][0]]), /do not have/);
+  assert.equal(game.hands[0].length, 5);
+  assert.equal(set(blue2, [red2, yellow2]), null);
+  assert.equal(game.color, "yellow");
+  assert.deepEqual(game.discard.slice(-3), [blue2, red2, yellow2]);
+  assert.deepEqual(sizes(game), [2, 2]);
+  assert.equal(game.turn, 1);
+
+  const off = setup({ hands, top: "blue 5" });
+  const [card, mate] = off.hands[0];
+  assert.match(applyAction(off, 0, { type: "play", card, then: [mate] }), /together/);
+});
+
+test("a set can win, and UNO can be called before a set that leaves one card", () => {
+  const win = setup({ hands: [["blue 2", "red 2"], ["red 3"]], top: "blue 5", rules: { sets: true } });
+  assert.equal(applyAction(win, 0, turnActions(viewFor(win, 0)).find((action) => action.then)), null);
+  assert.equal(win.winner, 0);
+
+  const call = setup({
+    hands: [["blue 2", "red 2", "red 9"], ["red 3"]],
+    top: "blue 5",
+    rules: { sets: true },
+  });
+  assert.equal(applyAction(call, 0, { type: "uno" }), null);
+  const [card, mate] = call.hands[0];
+  applyAction(call, 0, { type: "play", card, then: [mate] });
+  assert.equal(call.exposed, null);
+});
+
+test("automatic draws stop at a playable card, and UNO is always called", () => {
+  const game = setup({
+    hands: [["red 1", "red 2"], ["blue 3", "blue 4"], ["green 6", "red 6"]],
+    rules: { automatic: true },
+  });
+  const next = (color) => game.deck.push(...game.deck.splice(game.deck.findIndex((id) => CARDS[id].color === color && CARDS[id].value === "8"), 1));
+  next("green");
+  play(game, 0, 0);
+  assert.equal(game.exposed, null);
+  assert.deepEqual(sizes(game), [1, 3, 2]);
+  assert.equal(game.turn, 2);
+
+  next("red");
+  game.hands[0] = [...game.hands[1].splice(0, 1)];
+  play(game, 2, 1);
+  assert.equal(game.turn, 0);
+  assert.equal(CARDS[game.drawn].value, "8");
+  assert.equal(applyAction(game, 0, { type: "pass" }), null);
+  assert.equal(game.log.filter((event) => event.type === "uno").length, 2);
+});
+
+test("automatic draws stop when no card is left to draw", () => {
+  const game = setup({ hands: [["wild", "green 9"], ["yellow 3", "yellow 4"]], rules: { automatic: true } });
+  game.deck = [];
+  assert.equal(play(game, 0, 0, { color: "blue" }), null);
+  assert.deepEqual(sizes(game), [1, 3]);
+  assert.equal(game.drawn, null);
+  assert.equal(game.winner, null);
 });
 
 test("forgetting UNO can be caught until the next move, calling it cannot", () => {
@@ -293,7 +361,7 @@ test("only the host changes rules, starts, and removes players", () => {
   for (const action of [{ type: "rules", rules: ALL_RULES }, { type: "start" }, { type: "kick", seat: 2 }]) {
     assert.throws(() => actInRoom(code, "net-host", "bob", action, 1000), /Only the host/);
   }
-  assert.equal(actInRoom(code, "net-host", "ann", { type: "rules", rules: ALL_RULES }, 1000).rules.sevenZero, true);
+  assert.equal(actInRoom(code, "net-host", "ann", { type: "rules", rules: ALL_RULES }, 1000).rules.sets, true);
   assert.equal(actInRoom(code, "net-host", "ann", { type: "kick", seat: 2 }, 1000).players.length, 2);
   actInRoom(code, "net-host", "ann", { type: "leave" }, 1000);
   assert.equal(getRoom(code, "net-host", "bob", 1000).hostSeat, 0);

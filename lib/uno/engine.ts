@@ -25,6 +25,10 @@ export type Rules = {
   fourOnTwo: boolean;
   counterDraws: boolean;
   sevenZero: boolean;
+  /** Several cards of one number can go down in a single turn. */
+  sets: boolean;
+  /** Players with nothing to play draw by themselves, and UNO is always called. */
+  automatic: boolean;
 };
 
 export const DEFAULT_RULES: Rules = {
@@ -32,10 +36,12 @@ export const DEFAULT_RULES: Rules = {
   fourOnTwo: false,
   counterDraws: false,
   sevenZero: false,
+  sets: false,
+  automatic: false,
 };
 
 export type GameEvent =
-  | { type: "play"; seat: number; card: number; color: Color }
+  | { type: "play"; seat: number; cards: number[]; color: Color }
   | { type: "draw"; seat: number; count: number }
   | { type: "pass"; seat: number }
   | { type: "uno"; seat: number }
@@ -83,8 +89,9 @@ export type View = Omit<Game, "hands" | "deck"> & {
   deckCount: number;
 };
 
+/** `then` lists the rest of a set, in the order it lands on the card. */
 export type TurnAction =
-  | { type: "play"; card: number; color?: Color; target?: number }
+  | { type: "play"; card: number; then?: number[]; color?: Color; target?: number }
   | { type: "draw" }
   | { type: "pass" };
 export type Action = TurnAction | { type: "uno" } | { type: "catch" };
@@ -99,12 +106,16 @@ export function shuffle<T>(items: T[], rng: Rng): T[] {
   return items;
 }
 
+function isNumber(card: number): boolean {
+  return /^\d$/.test(CARDS[card].value);
+}
+
 export function newGame(players: number, rules: Rules, rng: Rng = Math.random): Game {
   const deck = shuffle(CARDS.map((_, id) => id), rng);
   const hands = Array.from({ length: players }, () => deck.splice(-HAND_SIZE));
-  const firstIndex = deck.findIndex((id) => /^\d$/.test(CARDS[id].value));
+  const firstIndex = deck.findIndex(isNumber);
   const [first] = deck.splice(firstIndex, 1);
-  return {
+  const game: Game = {
     rules: { ...rules },
     hands,
     deck,
@@ -123,6 +134,8 @@ export function newGame(players: number, rules: Rules, rng: Rng = Math.random): 
     revealed: hands.map(() => []),
     log: [],
   };
+  settleTurn(game, rng);
+  return game;
 }
 
 export function viewFor(game: Game, seat: number): View {
@@ -156,20 +169,50 @@ export function canPlay(table: Table, card: number): boolean {
   return color === null || color === table.color || value === top.value;
 }
 
-/** Seats a 7 can swap with, or none when this card does not swap. */
+/** Other cards in the hand that can join this one in a set. */
+export function setMates(rules: Rules, hand: number[], card: number): number[] {
+  if (!rules.sets || !isNumber(card)) return [];
+  return hand.filter((id) => id !== card && CARDS[id].value === CARDS[card].value);
+}
+
+/** Whether the current player can get down to one card with this turn. */
+export function canReachOne(table: Table, hand: number[]): boolean {
+  if (hand.length === 2) return true;
+  return hand.some(
+    (card) =>
+      canPlay(table, card) && setMates(table.rules, hand, card).length + 1 >= hand.length - 1,
+  );
+}
+
+/** Seats a 7 can swap with, or none when this play does not swap. */
 export function swapTargets(
   view: Pick<View, "rules" | "gone" | "hand" | "seat">,
   card: number,
+  played = 1,
 ): number[] {
-  if (!view.rules.sevenZero || CARDS[card].value !== "7" || view.hand.length < 2) return [];
+  if (!view.rules.sevenZero || CARDS[card].value !== "7" || view.hand.length <= played) return [];
   return view.gone.flatMap((gone, seat) => (gone || seat === view.seat ? [] : [seat]));
 }
 
-/** Every distinct move the viewer can make. Two copies of one card count as one move. */
+/**
+ * Every distinct move the viewer can make. Two copies of one card count as one move.
+ * Sets are listed complete, once for each color they can end on.
+ */
 export function turnActions(view: View): TurnAction[] {
   if (view.turn !== view.seat || view.winner !== null) return [];
   const actions: TurnAction[] = [];
   const faces = new Set<string>();
+  for (const last of view.hand) {
+    const { color, value } = CARDS[last];
+    const mates = setMates(view.rules, view.hand, last);
+    const card = mates.find((id) => canPlay(view, id));
+    if (card === undefined || faces.has(`set ${color}${value}`)) continue;
+    faces.add(`set ${color}${value}`);
+    const then = [...mates.filter((id) => id !== card), last];
+    const targets = swapTargets(view, card, mates.length + 1);
+    if (targets.length === 0) actions.push({ type: "play", card, then });
+    for (const target of targets) actions.push({ type: "play", card, then, target });
+  }
   for (const card of view.hand) {
     const { color, value } = CARDS[card];
     const face = `${color}${value}`;
@@ -227,9 +270,30 @@ function takePenalty(game: Game, rng: Rng) {
   advance(game, 1);
 }
 
-function settlePenalty(game: Game, rng: Rng) {
-  if (game.pending > 0 && !game.hands[game.turn].some((card) => canPlay(game, card))) {
-    takePenalty(game, rng);
+/** Draws one card for the current player. The turn passes unless that card can be played. */
+function drawOne(game: Game, rng: Rng): number {
+  const seat = game.turn;
+  const { value } = CARDS[game.discard[game.discard.length - 1]];
+  const cards = give(game, seat, 1, rng);
+  const playable = cards.length > 0 && canPlay(game, cards[0]);
+  game.stuck[seat] = { color: game.color, value, fresh: playable ? 1 : 0 };
+  game.log.push({ type: "draw", seat, count: cards.length });
+  if (playable) game.drawn = cards[0];
+  else advance(game, 1);
+  return cards.length;
+}
+
+/** Takes the draws a player has no say in, until somebody has a decision to make. */
+function settleTurn(game: Game, rng: Rng) {
+  let emptyDraws = 0;
+  while (game.winner === null && !game.hands[game.turn].some((card) => canPlay(game, card))) {
+    if (game.pending > 0) {
+      takePenalty(game, rng);
+    } else {
+      // With every card in someone's hand, automatic draws would go around forever.
+      if (!game.rules.automatic || emptyDraws >= activeSeats(game).length) return;
+      emptyDraws = drawOne(game, rng) === 0 ? emptyDraws + 1 : 0;
+    }
   }
 }
 
@@ -252,17 +316,21 @@ function playCard(
   action: Extract<Action, { type: "play" }>,
   rng: Rng,
 ): string | null {
-  const { card } = action;
+  const { card, then = [] } = action;
   const hand = game.hands[seat];
-  const index = hand.indexOf(card);
-  if (index === -1) return "You do not have that card.";
+  const cards = [card, ...then];
+  if (!cards.every((id) => hand.includes(id))) return "You do not have that card.";
   if (!canPlay(game, card)) return "You cannot play that card now.";
+  const mates = setMates(game.rules, hand, card);
+  if (new Set(cards).size !== cards.length || !then.every((id) => mates.includes(id))) {
+    return "Those cards cannot be played together.";
+  }
 
-  const { color, value } = CARDS[card];
-  const nextColor = color ?? action.color;
+  const { value } = CARDS[card];
+  const nextColor = CARDS[cards[cards.length - 1]].color ?? action.color;
   if (!nextColor) return "Pick a color.";
 
-  const targets = swapTargets({ rules: game.rules, gone: game.gone, hand, seat }, card);
+  const targets = swapTargets({ rules: game.rules, gone: game.gone, hand, seat }, card, cards.length);
   const target = targets.length === 1 ? targets[0] : action.target;
   if (targets.length > 0 && (target === undefined || !targets.includes(target))) {
     return "Pick a player to swap hands with.";
@@ -271,20 +339,23 @@ function playCard(
   const calledUno = game.called === seat;
   const countering = game.pending > 0;
   const stuck = game.stuck[seat];
-  if (
-    stuck && stuck.fresh > 0 &&
-    (color === null || color === stuck.color || value === stuck.value)
-  ) {
-    stuck.fresh -= 1;
+  for (const id of cards) {
+    const { color } = CARDS[id];
+    if (
+      stuck && stuck.fresh > 0 &&
+      (color === null || color === stuck.color || value === stuck.value)
+    ) {
+      stuck.fresh -= 1;
+    }
+    hand.splice(hand.indexOf(id), 1);
   }
-  hand.splice(index, 1);
-  game.revealed[seat] = game.revealed[seat].filter((id) => id !== card);
-  game.discard.push(card);
+  game.revealed[seat] = game.revealed[seat].filter((id) => !cards.includes(id));
+  game.discard.push(...cards);
   game.color = nextColor;
   game.drawn = null;
   game.called = null;
   game.exposed = null;
-  game.log.push({ type: "play", seat, card, color: nextColor });
+  game.log.push({ type: "play", seat, cards, color: nextColor });
 
   if (hand.length === 0) {
     game.winner = seat;
@@ -313,11 +384,11 @@ function playCard(
   }
 
   if (game.hands[seat].length === 1) {
-    if (calledUno) game.log.push({ type: "uno", seat });
+    if (calledUno || game.rules.automatic) game.log.push({ type: "uno", seat });
     else game.exposed = seat;
   }
   advance(game, steps);
-  settlePenalty(game, rng);
+  settleTurn(game, rng);
   return null;
 }
 
@@ -337,7 +408,7 @@ export function applyAction(
       game.log.push({ type: "uno", seat });
       return null;
     }
-    if (game.turn !== seat || game.hands[seat].length !== 2) {
+    if (game.turn !== seat || !canReachOne(game, game.hands[seat])) {
       return "Call UNO when you are about to have one card.";
     }
     game.called = seat;
@@ -363,23 +434,16 @@ export function applyAction(
     game.exposed = null;
     game.log.push({ type: "pass", seat });
     advance(game, 1);
+    settleTurn(game, rng);
     return null;
   }
 
   if (game.drawn !== null) return "Play the card you drew, or keep it.";
   game.called = null;
   game.exposed = null;
-  if (game.pending > 0) {
-    takePenalty(game, rng);
-    return null;
-  }
-  const { value } = CARDS[game.discard[game.discard.length - 1]];
-  const [card] = give(game, seat, 1, rng);
-  const playable = card !== undefined && canPlay(game, card);
-  game.stuck[seat] = { color: game.color, value, fresh: playable ? 1 : 0 };
-  game.log.push({ type: "draw", seat, count: card === undefined ? 0 : 1 });
-  if (playable) game.drawn = card;
-  else advance(game, 1);
+  if (game.pending > 0) takePenalty(game, rng);
+  else drawOne(game, rng);
+  settleTurn(game, rng);
   return null;
 }
 
@@ -403,6 +467,6 @@ export function removePlayer(game: Game, seat: number, rng: Rng = Math.random) {
     game.drawn = null;
     game.called = null;
     advance(game, 1);
-    settlePenalty(game, rng);
+    settleTurn(game, rng);
   }
 }

@@ -3,6 +3,7 @@ import {
   canPlay,
   CARDS,
   COLORS,
+  setMates,
   shuffle,
   turnActions,
   type Color,
@@ -109,7 +110,11 @@ export function quickAction(game: Game, rng: Rng): TurnAction {
       if (target === undefined || other.length < game.hands[target].length) target = i;
     });
   }
-  return { type: "play", card: best, color, target };
+  // Put the whole set down, ending on the color this hand holds most of.
+  const mates = setMates(game.rules, hand, best);
+  const last = mates.findIndex((id) => CARDS[id].color === color);
+  if (last !== -1) mates.push(...mates.splice(last, 1));
+  return { type: "play", card: best, then: mates, color, target };
 }
 
 function playOut(game: Game, seat: number, rng: Rng): number {

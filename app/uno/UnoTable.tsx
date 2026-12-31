@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
+import { ArrowLeftRight } from "lucide-react";
 import { MotionConfig, motion, useAnimate, useReducedMotion } from "framer-motion";
 import {
   canPlay,
+  canReachOne,
   CARDS,
   COLORS,
+  setMates,
   swapTargets,
   type Action,
   type Color,
@@ -40,7 +43,8 @@ function shoutFor(event: GameEvent | undefined): string | null {
     case "rotate":
       return "Rotate!";
     case "play": {
-      const { value } = CARDS[event.card];
+      if (event.cards.length > 1) return `Set x${event.cards.length}!`;
+      const { value } = CARDS[event.cards[0]];
       if (value === "skip") return "Skip!";
       if (value === "reverse") return "Reverse!";
       if (value === "draw2") return "+2";
@@ -71,7 +75,10 @@ export function UnoTable({
   /** Shown once the round is over. */
   children: React.ReactNode;
 }) {
-  const [picked, setPicked] = useState<number | null>(null);
+  /** Cards waiting for a choice, in the order they will land. */
+  const [picks, setPicks] = useState<number[]>([]);
+  /** False while a set is still being put together. */
+  const [ready, setReady] = useState(false);
   const [table, animate] = useAnimate<HTMLDivElement>();
   const reducedMotion = useReducedMotion();
   const over = view.winner !== null;
@@ -99,30 +106,57 @@ export function UnoTable({
 
   const myTurn = !over && view.turn === view.seat;
   const playable = (card: number) => myTurn && canPlay(view, card);
-  // A pick from before the table changed no longer counts.
-  const choosing = picked !== null && view.hand.includes(picked) && playable(picked) ? picked : null;
-  const targets = choosing === null ? [] : swapTargets(view, choosing);
+  // Picks from before the table changed no longer count.
+  const choosing =
+    picks.some(playable) && picks.every((card) => view.hand.includes(card)) ? picks : [];
+  const building = choosing.length > 0 && !ready;
+  const targets = choosing.length > 0 ? swapTargets(view, choosing[0], choosing.length) : [];
+  const canJoin = (card: number) =>
+    building && (choosing.includes(card) || setMates(view.rules, view.hand, choosing[0]).includes(card));
 
   const nameOf = (seat: number) => (seat === view.seat ? "You" : players[seat].name);
   const opponents = players
     .map((_, i) => (view.seat + i) % players.length)
     .filter((seat) => seat !== view.seat && !view.gone[seat]);
 
-  function play(card: number) {
-    if (CARDS[card].color === null || swapTargets(view, card).length > 1) setPicked(card);
-    else onAction({ type: "play", card });
+  function submit(cards: number[], extra: { color?: Color; target?: number } = {}) {
+    const [card, ...then] = cards;
+    onAction({ type: "play", card, then, ...extra });
+    setPicks([]);
   }
 
-  function finishPick(extra: { color?: Color; target?: number }) {
-    if (choosing !== null) onAction({ type: "play", card: choosing, ...extra });
-    setPicked(null);
+  /** Plays the cards, or asks for the color or player they still need. */
+  function play(cards: number[]) {
+    if (CARDS[cards[0]].color === null || swapTargets(view, cards[0], cards.length).length > 1) {
+      setPicks(cards);
+      setReady(true);
+    } else {
+      submit(cards);
+    }
+  }
+
+  function tapCard(card: number) {
+    if (canJoin(card)) {
+      setPicks(choosing.includes(card) ? choosing.filter((id) => id !== card) : [...choosing, card]);
+    } else if (setMates(view.rules, view.hand, card).length > 0) {
+      setPicks([card]);
+      setReady(false);
+    } else {
+      play([card]);
+    }
+  }
+
+  function moveEarlier(index: number) {
+    const next = [...choosing];
+    [next[index - 1], next[index]] = [next[index], next[index - 1]];
+    setPicks(next);
   }
 
   function describe(event: GameEvent): string {
     const who = nameOf(event.seat);
     switch (event.type) {
       case "play":
-        return `${who} played ${cardName(event.card)}${CARDS[event.card].color ? "" : ` and chose ${COLOR_NAMES[event.color]}`}`;
+        return `${who} played ${event.cards.map(cardName).join(", ")}${CARDS[event.cards[0]].color ? "" : ` and chose ${COLOR_NAMES[event.color]}`}`;
       case "draw":
         return `${who} drew ${event.count === 1 ? "a card" : `${event.count} cards`}`;
       case "pass":
@@ -152,9 +186,23 @@ export function UnoTable({
   const lastPlay = view.log.findLast((event) => event.type === "play");
   const iPlayedTop = lastPlay?.seat === view.seat;
   const canCall =
-    !over && (view.exposed === view.seat || (myTurn && view.hand.length === 2 && view.called !== view.seat));
+    !over && (view.exposed === view.seat ||
+      (myTurn && view.called !== view.seat && canReachOne(view, view.hand)));
   const canCatch = !over && view.exposed !== null && view.exposed !== view.seat;
   const drawOrKeep = () => onAction({ type: view.drawn === null ? "draw" : "pass" });
+
+  const unoButton = (
+    <button
+      type="button"
+      className={styles.btn}
+      data-tone="orange"
+      data-hot={canCall}
+      disabled={busy || !canCall}
+      onClick={() => onAction({ type: "uno" })}
+    >
+      {view.called === view.seat ? "Called" : "UNO!"}
+    </button>
+  );
 
   return (
     <MotionConfig reducedMotion="user" transition={SPRING}>
@@ -245,9 +293,9 @@ export function UnoTable({
                           type="button"
                           className={styles.card}
                           aria-label={cardName(card)}
-                          aria-pressed={choosing === card ? true : undefined}
-                          disabled={busy || !playable(card)}
-                          onClick={() => play(card)}
+                          aria-pressed={choosing.includes(card) ? true : undefined}
+                          disabled={busy || (!playable(card) && !canJoin(card))}
+                          onClick={() => tapCard(card)}
                         >
                           <CardFace card={card} />
                         </button>
@@ -259,48 +307,78 @@ export function UnoTable({
 
               <div className={styles.bar}>
                 {error && <p role="alert" className={styles.error}>{error}</p>}
-                {choosing === null ? (
-                  <div className={styles.actions}>
+                {building && (
+                  <div role="group" aria-label="Your set">
+                    <p className={styles.hint} data-valid={playable(choosing[0])}>
+                      {playable(choosing[0])
+                        ? "Tap more cards of this number. The last one sets the color."
+                        : "The first card must match the pile. Move one that does to the front."}
+                    </p>
+                    <ol className={styles.tray}>
+                      {choosing.map((card, i) => (
+                        <motion.li key={card} layout>
+                          {i > 0 && (
+                            <button type="button" aria-label={`Move ${cardName(card)} earlier`} onClick={() => moveEarlier(i)}>
+                              <ArrowLeftRight aria-hidden="true" />
+                            </button>
+                          )}
+                          <span role="img" aria-label={cardName(card)}><CardFace card={card} /></span>
+                        </motion.li>
+                      ))}
+                    </ol>
+                    <div className={styles.choices}>
+                      <button
+                        type="button"
+                        className={styles.btn}
+                        data-tone="orange"
+                        disabled={busy || !playable(choosing[0])}
+                        onClick={() => play(choosing)}
+                      >
+                        Play {choosing.length}
+                      </button>
+                      <button type="button" className={styles.btn} onClick={() => setPicks([])}>Cancel</button>
+                      {!view.rules.automatic && canCall && unoButton}
+                    </div>
+                  </div>
+                )}
+                {choosing.length === 0 && (
+                  <div className={styles.actions} data-automatic={view.rules.automatic}>
                     <button type="button" className={styles.btn} data-tone="blue" disabled={busy || !myTurn} onClick={drawOrKeep}>
                       {view.drawn !== null ? "Keep" : myTurn && view.pending > 0 ? `Draw ${view.pending}` : "Draw"}
                     </button>
-                    <button
-                      type="button"
-                      className={styles.btn}
-                      data-tone="orange"
-                      data-hot={canCall}
-                      disabled={busy || !canCall}
-                      onClick={() => onAction({ type: "uno" })}
-                    >
-                      {view.called === view.seat ? "Called" : "UNO!"}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.btn}
-                      data-tone="red"
-                      data-hot={canCatch}
-                      disabled={busy || !canCatch}
-                      onClick={() => onAction({ type: "catch" })}
-                    >
-                      Catch
-                    </button>
+                    {!view.rules.automatic && (
+                      <>
+                        {unoButton}
+                        <button
+                          type="button"
+                          className={styles.btn}
+                          data-tone="red"
+                          data-hot={canCatch}
+                          disabled={busy || !canCatch}
+                          onClick={() => onAction({ type: "catch" })}
+                        >
+                          Catch
+                        </button>
+                      </>
+                    )}
                   </div>
-                ) : (
+                )}
+                {choosing.length > 0 && ready && (
                   <div role="group" aria-label={targets.length > 0 ? "Swap hands with" : "Pick a color"}>
                     <p>{targets.length > 0 ? "Swap hands with" : "Pick a color"}</p>
                     <div className={styles.choices}>
                       {targets.length > 0
                         ? targets.map((seat) => (
-                            <button key={seat} type="button" className={styles.btn} data-tone="blue" onClick={() => finishPick({ target: seat })}>
+                            <button key={seat} type="button" className={styles.btn} data-tone="blue" onClick={() => submit(choosing, { target: seat })}>
                               {players[seat].name} ({view.counts[seat]})
                             </button>
                           ))
                         : COLORS.map((color) => (
-                            <button key={color} type="button" className={styles.btn} data-color={color} onClick={() => finishPick({ color })}>
+                            <button key={color} type="button" className={styles.btn} data-color={color} onClick={() => submit(choosing, { color })}>
                               {COLOR_NAMES[color]}
                             </button>
                           ))}
-                      <button type="button" className={styles.btn} onClick={() => setPicked(null)}>Cancel</button>
+                      <button type="button" className={styles.btn} onClick={() => setPicks([])}>Cancel</button>
                     </div>
                   </div>
                 )}

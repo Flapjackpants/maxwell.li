@@ -6,6 +6,8 @@ import { playerToken, roomResponse } from "../shared";
 
 const seat = z.number().int().min(0).max(MAX_PLAYERS - 1);
 
+const card = z.number().int().min(0).max(CARDS.length - 1);
+
 const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("join"), name: z.string().trim().max(16) }),
   z.object({
@@ -15,6 +17,8 @@ const actionSchema = z.discriminatedUnion("type", [
       fourOnTwo: z.boolean(),
       counterDraws: z.boolean(),
       sevenZero: z.boolean(),
+      sets: z.boolean(),
+      automatic: z.boolean(),
     }),
   }),
   z.object({ type: z.literal("start") }),
@@ -23,7 +27,8 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("leave") }),
   z.object({
     type: z.literal("play"),
-    card: z.number().int().min(0).max(CARDS.length - 1),
+    card,
+    then: z.array(card).max(7).optional(),
     color: z.enum(COLORS).optional(),
     target: seat.optional(),
   }),

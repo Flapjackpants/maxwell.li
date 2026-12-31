@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import type { Rules } from "@/lib/uno/engine";
 import styles from "./uno.module.css";
 
@@ -18,6 +19,17 @@ const RULE_TEXT: { key: keyof Rules; label: string; detail: string }[] = [
     label: "7-0",
     detail: "A 7 swaps hands with a player you pick. A 0 passes every hand along.",
   },
+  {
+    key: "sets",
+    label: "Number sets",
+    detail:
+      "Play cards of one number together, in any order. The first must match, the last sets the color. A set of 7s or 0s counts once.",
+  },
+  {
+    key: "automatic",
+    label: "Automatic draw and UNO",
+    detail: "You draw by yourself when nothing fits, and UNO is always called for you.",
+  },
 ];
 
 export function RuleToggles({
@@ -29,9 +41,18 @@ export function RuleToggles({
   disabled?: boolean;
   onChange: (rules: Rules) => void;
 }) {
+  const active = RULE_TEXT.filter(({ key }) => rules[key]).map(({ label }) => label);
+
   return (
-    <fieldset className={styles.rules} disabled={disabled}>
-      <legend>House rules</legend>
+    <details className={styles.dropdown}>
+      <summary>
+        <span className={styles.grow}>
+          House rules
+          <small>{active.length > 0 ? active.join(", ") : "None"}</small>
+        </span>
+        <ChevronDown aria-hidden="true" />
+      </summary>
+      <fieldset className={styles.rules} disabled={disabled} aria-label="House rules">
       {RULE_TEXT.map(({ key, label, detail }) => (
         <label key={key} className={styles.check}>
           <input
@@ -45,6 +66,7 @@ export function RuleToggles({
           </span>
         </label>
       ))}
-    </fieldset>
+      </fieldset>
+    </details>
   );
 }
