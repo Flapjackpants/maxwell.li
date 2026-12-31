@@ -1185,9 +1185,41 @@
     min-height: 8.25rem;
   }
 
-  .bar:empty {
+  .bar:empty,
+  .bar:has(.picker) {
     background: none;
     pointer-events: none;
+  }
+
+  /* One small floating row, so the table stays in view while picking a color. */
+  .picker {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin-top: auto;
+    padding: var(--s-2) var(--s-2) calc(var(--s-2) + 5px);
+    border-radius: 0.9rem;
+    background: var(--panel-deep);
+    pointer-events: auto;
+  }
+
+  .picker .barHead {
+    display: contents;
+  }
+
+  .picker p {
+    display: none;
+  }
+
+  .picker .colors {
+    flex: 1;
+    gap: var(--s-1);
+  }
+
+  .bar .picker .btn {
+    min-height: 2.75rem;
+    padding-inline: 2px;
+    font-size: 1.15rem;
   }
 
   /* An endless animation on every card costs phones too much. */

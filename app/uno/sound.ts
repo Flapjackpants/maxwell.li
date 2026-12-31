@@ -5,7 +5,7 @@ export type SoundSettings = { music: boolean; effects: boolean };
 type Scene = "lobby" | "game";
 
 const SETTINGS_KEY = "uno-sound";
-export const DEFAULT_SOUND: SoundSettings = { music: true, effects: true };
+export const DEFAULT_SOUND: SoundSettings = { music: false, effects: true };
 
 const [CLASSIC_LOBBY, INSIDE_THE_CODE, HEAVEN_GARDEN] = SHOP_PLAYLIST_URLS;
 const TRACKS: Record<Scene, string[]> = {
@@ -37,7 +37,7 @@ export function getSettings(): SoundSettings {
     settings = DEFAULT_SOUND;
     try {
       const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}");
-      settings = { music: saved.music !== false, effects: saved.effects !== false };
+      settings = { music: saved.music === true, effects: saved.effects !== false };
     } catch {
       // Blocked or broken storage. The defaults still work.
     }

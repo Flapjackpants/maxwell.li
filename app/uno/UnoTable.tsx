@@ -579,7 +579,11 @@ export function UnoTable({
                   </button>
                 )}
                 {((choosing.length > 0 && ready) || spinning) && (
-                  <div role="group" aria-label={askColor || spinning ? "Pick a color" : "Swap hands with"}>
+                  <div
+                    role="group"
+                    className={askColor || spinning ? styles.picker : undefined}
+                    aria-label={askColor || spinning ? "Pick a color" : "Swap hands with"}
+                  >
                     <div className={styles.barHead}>
                       <p>{askColor || spinning ? "Pick a color" : "Swap hands with"}</p>
                       {!spinning && cancel}
