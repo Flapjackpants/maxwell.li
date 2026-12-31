@@ -13,6 +13,7 @@ import {
   type Action,
   type Game,
   type Rules,
+  type Toggle,
   type View,
 } from "./engine.ts";
 
@@ -45,10 +46,10 @@ export type LobbySize = 2 | 4 | 8 | 16 | 32;
 export type Visibility = "public" | "network" | "private";
 export type Ruleset = "tournament" | "party";
 
-/** Every rule changes to the same value, except the two that have no place in a queue game. */
+/** Every toggle changes to the same value, except the two that have no place in a queue game. */
 function allRules(on: boolean): Rules {
-  const rules = Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, on])) as Rules;
-  return { ...rules, automatic: false, winnerStarts: false };
+  const rules = Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, on])) as Record<Toggle, boolean>;
+  return { ...rules, automatic: false, winnerStarts: false, handSize: DEFAULT_RULES.handSize };
 }
 const RULESETS: Record<Ruleset, Rules> = { tournament: allRules(false), party: allRules(true) };
 

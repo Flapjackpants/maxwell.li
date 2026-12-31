@@ -19,7 +19,7 @@ import { checkPassword, hashPassword } from "../lib/uno/password.ts";
 import { actInRoom, createRoom, getRoom, joinQueue, listRooms, networkOf, takeRatings } from "../lib/uno/rooms.ts";
 import { createUnoToken, verifyUnoToken } from "../lib/uno/session.ts";
 
-const ALL_RULES = Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, true]));
+const ALL_RULES = { ...Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, true])), handSize: 7 };
 
 function seeded(seed) {
   let a = seed;
@@ -322,14 +322,107 @@ test("a player who leaves takes their penalty with them", () => {
 
 test("+2 sets add up, and only when enabled together with number sets", () => {
   const hands = [["red draw2", "blue draw2", "green draw2", "red 1"], ["red 3", "red 4"]];
-  const game = setup({ hands, rules: { sets: true, drawTwoSets: true } });
+  const game = setup({ hands, rules: { sets: true, actionSets: true } });
   const [card, ...then] = game.hands[0].slice(0, 3);
   assert.equal(applyAction(game, 0, { type: "play", card, then }), null);
   assert.equal(game.pending, 6);
   assert.equal(game.color, "green");
-  for (const rules of [{ sets: true }, { drawTwoSets: true }]) {
+  for (const rules of [{ sets: true }, { actionSets: true }]) {
     const off = setup({ hands, rules });
     assert.match(applyAction(off, 0, { type: "play", card: off.hands[0][0], then: [off.hands[0][1]] }), /together/);
+  }
+});
+
+/** Plays the first `count` cards of a hand as one set. */
+function playSet(game, seat, count, extra = {}) {
+  const [card, ...then] = game.hands[seat].slice(0, count);
+  return applyAction(game, seat, { type: "play", card, then, ...extra }, seeded(2));
+}
+
+test("a set of +4s adds up in one chosen color, and kinds never mix", () => {
+  const rules = { sets: true, actionSets: true };
+  const hands = [["wild4", "wild4", "red draw2", "red 1"], ["red 3", "red 4"]];
+  const game = setup({ hands, rules });
+  assert.match(playSet(game, 0, 3, { color: "blue" }), /together/);
+  assert.match(playSet(game, 0, 2), /Pick a color/);
+  assert.equal(playSet(game, 0, 2, { color: "blue" }), null);
+  assert.equal(game.pending, 8);
+  assert.equal(game.color, "blue");
+});
+
+test("each Skip in a set skips one more player, but never the one who played it", () => {
+  const rules = { sets: true, actionSets: true };
+  const skips = ["red skip", "blue skip", "green skip", "red 1", "red 2"];
+  const turnAfter = (players, count) => {
+    const others = Array.from({ length: players - 1 }, (_, i) => [`yellow ${i + 1}`, `green ${i + 1}`]);
+    const game = setup({ hands: [skips, ...others], rules });
+    assert.equal(playSet(game, 0, count), null);
+    return game.turn;
+  };
+  assert.equal(turnAfter(4, 1), 2);
+  assert.equal(turnAfter(4, 2), 3);
+  assert.equal(turnAfter(4, 3), 0);
+  assert.equal(turnAfter(3, 3), 0);
+  assert.equal(turnAfter(2, 2), 0);
+});
+
+test("a set of Reverses turns the order around once for each card", () => {
+  const rules = { sets: true, actionSets: true };
+  const mine = ["red reverse", "blue reverse", "red 1", "red 2"];
+  const others = [["yellow 1", "yellow 2"], ["green 1", "green 2"]];
+  const twice = setup({ hands: [mine, ...others], rules });
+  assert.equal(playSet(twice, 0, 2), null);
+  assert.deepEqual([twice.direction, twice.turn], [1, 1]);
+  const pair = setup({ hands: [mine, others[0]], rules });
+  playSet(pair, 0, 2);
+  assert.equal(pair.turn, 0);
+});
+
+test("a Skip cancels the whole penalty only when that rule joins the counter rule", () => {
+  const hands = [["red draw2", "red 1", "red 2"], ["blue skip", "blue 1", "blue 2"], ["blue 3", "red 4"]];
+  const game = setup({ hands, rules: { counterDraws: true, skipCancels: true } });
+  play(game, 0, 0);
+  assert.equal(play(game, 1, 0), null);
+  assert.equal(game.pending, 0);
+  assert.equal(game.turn, 2);
+  assert.equal(game.log.at(-1).type, "cancel");
+  assert.equal(play(game, 2, 0), null);
+  assert.deepEqual(sizes(game), [2, 2, 1]);
+
+  const alone = setup({ hands, rules: { skipCancels: true } });
+  play(alone, 0, 0);
+  assert.match(play(alone, 1, 0), /cannot play/);
+});
+
+test("a paid penalty is one event, logged after its last card", () => {
+  const hands = [["wild4", "red 1"], ["blue 3", "blue 1"], ["red 3", "red 4"]];
+  const game = setup({ hands });
+  play(game, 0, 0, { color: "red" });
+  const before = game.log.length;
+  for (let i = 1; i < 4; i += 1) {
+    applyAction(game, 1, { type: "draw" });
+    assert.equal(game.log.length, before);
+    assert.equal(viewFor(game, 0).paid, i);
+  }
+  applyAction(game, 1, { type: "draw" });
+  assert.deepEqual(game.log.slice(before), [{ type: "draw", seat: 1, count: 4 }]);
+  assert.equal(game.paid, 0);
+
+  const left = setup({ hands });
+  play(left, 0, 0, { color: "red" });
+  applyAction(left, 1, { type: "draw" });
+  removePlayer(left, 1);
+  assert.equal(left.paid, 0);
+});
+
+test("the number of starting cards sets the hands and adds decks when needed", () => {
+  for (const [players, handSize, decks] of [[2, 2, 1], [10, 7, 1], [10, 20, 3], [100, 20, 29]]) {
+    const rules = { ...DEFAULT_RULES, handSize };
+    const game = newGame(players, rules, seeded(5));
+    assert.equal(game.decks, decks);
+    assert.ok(game.hands.every((hand) => hand.length === handSize));
+    const cards = [...game.hands.flat(), ...game.deck, ...game.discard];
+    assert.equal(new Set(cards).size, cardsInPlay(rules, decks).length);
   }
 });
 

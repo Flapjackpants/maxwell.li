@@ -1,12 +1,12 @@
 import { ChevronDown } from "lucide-react";
-import type { Rules } from "@/lib/uno/engine";
+import { DEFAULT_RULES, MAX_HAND_SIZE, MIN_HAND_SIZE, type Rules, type Toggle } from "@/lib/uno/engine";
 import styles from "./uno.module.css";
 
 type RuleText = {
-  key: keyof Rules;
+  key: Toggle;
   label: string;
   detail: string;
-  needs?: keyof Rules;
+  needs?: Toggle;
   /** Checking the box turns the rule off. */
   removes?: boolean;
 };
@@ -30,6 +30,12 @@ const FOLDERS: { title: string; rules: RuleText[] }[] = [
         label: "Reverse and Skip counter draws",
         detail: "In any color. Reverse sends the penalty back, Skip passes it on.",
       },
+      {
+        key: "skipCancels",
+        label: "Skip cancels draws",
+        detail: "A Skip ends the whole penalty instead of passing it on. Needs Reverse and Skip counter draws.",
+        needs: "counterDraws",
+      },
     ],
   },
   {
@@ -42,9 +48,10 @@ const FOLDERS: { title: string; rules: RuleText[] }[] = [
           "Play cards of one number together, in any order. The first must match, the last sets the color. A set of 7s or 0s counts once.",
       },
       {
-        key: "drawTwoSets",
-        label: "+2 sets",
-        detail: "Play several +2s together too. The penalties add up. Needs number sets.",
+        key: "actionSets",
+        label: "Action card sets",
+        detail:
+          "Play several draw cards, Skips or Reverses of one kind together too. Penalties add up, and each Skip skips one more player. Needs number sets.",
         needs: "sets",
       },
       {
@@ -102,6 +109,8 @@ const FOLDERS: { title: string; rules: RuleText[] }[] = [
   },
 ];
 
+const GAME_FLOW = FOLDERS[FOLDERS.length - 1];
+
 export function RuleToggles({
   rules,
   disabled = false,
@@ -113,14 +122,18 @@ export function RuleToggles({
 }) {
   const isChecked = ({ key, needs, removes = false }: RuleText) =>
     rules[key] !== removes && (!needs || rules[needs]);
-  const summarize = (list: RuleText[]) => list.filter(isChecked).map(({ label }) => label).join(", ") || "None";
+  const summarize = (list: RuleText[], dealt: boolean) =>
+    [
+      ...(dealt && rules.handSize !== DEFAULT_RULES.handSize ? [`${rules.handSize} starting cards`] : []),
+      ...list.filter(isChecked).map(({ label }) => label),
+    ].join(", ") || "None";
 
   return (
     <details className={styles.dropdown}>
       <summary>
         <span className={styles.grow}>
           Game rules
-          <small>{summarize(FOLDERS.flatMap((folder) => folder.rules))}</small>
+          <small>{summarize(FOLDERS.flatMap((folder) => folder.rules), true)}</small>
         </span>
         <ChevronDown aria-hidden="true" />
       </summary>
@@ -130,11 +143,21 @@ export function RuleToggles({
             <summary>
               <span className={styles.grow}>
                 {folder.title}
-                <small>{summarize(folder.rules)}</small>
+                <small>{summarize(folder.rules, folder === GAME_FLOW)}</small>
               </span>
               <ChevronDown aria-hidden="true" />
             </summary>
             <fieldset disabled={disabled} aria-label={folder.title}>
+              {folder === GAME_FLOW && (
+                <label className={`${styles.field} ${styles.handSize}`}>
+                  Starting cards
+                  <select value={rules.handSize} onChange={(event) => onChange({ ...rules, handSize: Number(event.target.value) })}>
+                    {Array.from({ length: MAX_HAND_SIZE - MIN_HAND_SIZE + 1 }, (_, i) => MIN_HAND_SIZE + i).map((count) => (
+                      <option key={count}>{count}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {folder.rules.map((rule) => (
                 <label key={rule.key} className={styles.check}>
                   <input

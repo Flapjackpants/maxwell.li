@@ -1,17 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { CARDS, COLORS, DEFAULT_RULES, MAX_PLAYERS, type Rules } from "@/lib/uno/engine";
+import {
+  CARDS,
+  COLORS,
+  decksFor,
+  DEFAULT_RULES,
+  MAX_HAND_SIZE,
+  MAX_PLAYERS,
+  MIN_HAND_SIZE,
+  type Rules,
+} from "@/lib/uno/engine";
 import { actInRoom, getRoom, networkOf } from "@/lib/uno/rooms";
 import { lobbySize } from "../schemas";
 import { playerToken, roomResponse, signedInMember } from "../shared";
 
 const seat = z.number().int().min(0).max(MAX_PLAYERS - 1);
 
-const card = z.number().int().min(0).max((CARDS.length * MAX_PLAYERS) / 10 - 1);
+const card = z.number().int().min(0).max(CARDS.length * decksFor(MAX_PLAYERS, MAX_HAND_SIZE) - 1);
 
-const rules = z.object(
-  Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, z.boolean()])),
-) as unknown as z.ZodType<Rules>;
+const rules = z.object({
+  ...Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, z.boolean()])),
+  handSize: z.number().int().min(MIN_HAND_SIZE).max(MAX_HAND_SIZE),
+}) as unknown as z.ZodType<Rules>;
 
 const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("join"), name: z.string().trim().max(16) }),

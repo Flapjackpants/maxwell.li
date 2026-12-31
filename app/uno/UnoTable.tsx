@@ -111,6 +111,8 @@ function shoutFor(event: GameEvent | undefined): string | null {
       return "UNO!";
     case "caught":
       return "Caught! +2";
+    case "cancel":
+      return "Cancelled!";
     case "swap":
       return "Swap!";
     case "rotate":
@@ -269,6 +271,8 @@ export function UnoTable({
         return `${who} drew ${event.count === 1 ? "a card" : `${event.count} cards`}`;
       case "pass":
         return `${who} kept the card`;
+      case "cancel":
+        return `${who} cancelled the penalty`;
       case "uno":
         return `${who} called UNO!`;
       case "caught":
@@ -355,7 +359,8 @@ export function UnoTable({
         <div className={styles.felt}>
           <ul className={styles.opponents} data-layout={layout} aria-label="Other players">
             {opponents.map((seat) => {
-              const count = view.counts[seat];
+              // Penalty cards arrive together, once the last one is drawn.
+              const count = view.counts[seat] - (seat === view.turn ? view.paid : 0);
               const backs = layout === "names" ? 0 : Math.min(count, layout === "fans" ? MAX_FAN : MAX_BACKS);
               return (
                 <li key={seat} data-seat={seat} data-turn={!over && view.turn === seat}>
@@ -454,7 +459,7 @@ export function UnoTable({
                   <div role="group" aria-label="Your set">
                     <p className={styles.hint} data-valid={playable(choosing[0])}>
                       {playable(choosing[0])
-                        ? "Tap more cards of this number. The last one sets the color."
+                        ? "Tap more of the same card. The last one sets the color."
                         : "The first card must match the pile. Move one that does to the front."}
                     </p>
                     <ol className={styles.tray}>
