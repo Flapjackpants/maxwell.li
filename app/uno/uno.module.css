@@ -283,7 +283,8 @@
 }
 
 .chat strong,
-.toast strong {
+.toast strong,
+.help strong {
   font-weight: 400;
   color: var(--gold);
 }
@@ -729,7 +730,24 @@
   color: #ffb3a8;
 }
 
+/* Explains the card that is hovered or held down. Above the hand, clear of the thumb. */
+.help {
+  position: absolute;
+  bottom: 0;
+  z-index: 12;
+  width: max-content;
+  max-width: min(24rem, 100%);
+  padding: var(--s-2) var(--s-3);
+  border-radius: 0.6rem;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--gold);
+  line-height: 1.15;
+  text-align: center;
+  pointer-events: none;
+}
+
 .mine {
+  position: relative;
   display: flex;
   justify-content: center;
 }
@@ -954,6 +972,8 @@
 
 .hand li {
   position: relative;
+  -webkit-touch-callout: none;
+  user-select: none;
   min-width: 2.75rem;
   max-width: calc(var(--card-w) + 0.4rem);
   flex: 1 1 2.75rem;
@@ -982,6 +1002,8 @@
 /* Dimmed, not transparent: overlapped cards must stay solid. */
 .card:disabled {
   cursor: default;
+  /* Safari sends nothing for a disabled button, so let the list item notice the pointer. */
+  pointer-events: none;
 }
 
 .card:disabled .face {

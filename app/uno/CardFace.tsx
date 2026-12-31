@@ -24,6 +24,19 @@ const VALUE_NAMES: Partial<Record<Value, string>> = {
   roulette: "Color Roulette",
 };
 
+/** What the less familiar cards do. */
+export const CARD_HELP: Partial<Record<Value, string>> = {
+  wild: "Goes on anything. Pick the next color.",
+  wild4: "Pick the next color. The next player draws 4.",
+  wild6: "Pick the next color. The next player draws 6.",
+  wild10: "Pick the next color. The next player draws 10.",
+  shuffle: "Pick the next color. Every hand is shuffled together and dealt back out.",
+  swap: "Pick the next color, then trade hands with a player you choose.",
+  skipAll: "Skips everyone else, so you take another turn.",
+  discardAll: "Also drops every other card you hold of this color.",
+  roulette: "The next player picks a color, then draws until that color shows up.",
+};
+
 export function cardName(card: number): string {
   const { color, value } = cardOf(card);
   const name = VALUE_NAMES[value] ?? value;

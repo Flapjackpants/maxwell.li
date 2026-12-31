@@ -17,7 +17,7 @@ import {
   type View,
 } from "@/lib/uno/engine";
 import { useMediaQuery } from "@/app/components/ScrollScene";
-import { CardBack, CardFace, cardName, COLOR_NAMES } from "./CardFace";
+import { CARD_HELP, CardBack, CardFace, cardName, COLOR_NAMES } from "./CardFace";
 import styles from "./uno.module.css";
 
 export type TablePlayer = { name: string; wins: number; away?: boolean; bot?: boolean };
@@ -32,6 +32,7 @@ const FANS_ON_DESKTOP = 5;
 /** Past this many, a tile is only a name and a number. */
 const MAX_TILES = 9;
 const FLIGHT_MS = 420;
+const LONG_PRESS_MS = 400;
 const SPRING = { type: "spring", stiffness: 420, damping: 26 } as const;
 
 const VALUES = [...new Set(CARDS.map((card) => card.value))];
@@ -85,6 +86,50 @@ function useFlights(table: React.RefObject<HTMLDivElement | null>, view: View, s
   }, [table, view, skip]);
 
   return air;
+}
+
+/** Tracks which card is hovered, focused by keyboard, or held down on a touch screen. Letting go of a held card does not play it. */
+function usePeek() {
+  const [peek, setPeek] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const held = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const stop = () => {
+    clearTimeout(timer.current);
+    setPeek(null);
+  };
+  const peekProps = (card: number) => ({
+    onPointerEnter: (event: React.PointerEvent) => {
+      if (event.pointerType === "mouse") setPeek(card);
+    },
+    onPointerDown: (event: React.PointerEvent) => {
+      held.current = false;
+      if (event.pointerType === "mouse") return;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        held.current = true;
+        setPeek(card);
+      }, LONG_PRESS_MS);
+    },
+    onPointerUp: (event: React.PointerEvent) => {
+      if (event.pointerType !== "mouse") stop();
+    },
+    onPointerLeave: stop,
+    onPointerCancel: stop,
+    onFocus: (event: React.FocusEvent) => {
+      if (event.target.matches(":focus-visible")) setPeek(card);
+    },
+    onBlur: stop,
+    onContextMenu: (event: React.MouseEvent) => {
+      if (held.current) event.preventDefault();
+    },
+    onClickCapture: (event: React.MouseEvent) => {
+      if (held.current) event.stopPropagation();
+      held.current = false;
+    },
+  });
+  return { peek, peekProps };
 }
 
 /** Big pop-up word for the moments that deserve one. */
@@ -166,6 +211,7 @@ export function UnoTable({
   const [table, animate] = useAnimate<HTMLDivElement>();
   const reducedMotion = useReducedMotion();
   const air = useFlights(table, live, reducedMotion === true);
+  const { peek, peekProps } = usePeek();
   const wide = useMediaQuery("(min-width: 900px)");
   const over = view.winner !== null;
 
@@ -298,7 +344,7 @@ export function UnoTable({
   else if (myTurn && view.roulette) status = `Draw until you get ${COLOR_NAMES[view.color]}`;
   else if (myTurn && view.pending > 0) status = canAnswer ? `Answer it, or draw ${view.pending}` : `Draw ${view.pending}`;
   else if (myTurn && view.drawn !== null) status = `You drew ${cardName(view.drawn)}. Play it?`;
-  else if (myTurn) status = "Your turn";
+  else if (view.turn === view.seat) status = "Your turn";
 
   const top = view.discard[view.discard.length - 1];
   const pile = view.discard.slice(-PILE_SIZE);
@@ -315,6 +361,7 @@ export function UnoTable({
   if (canDraw && view.roulette) deckHint = `Draw until ${COLOR_NAMES[view.color]}`;
   else if (canDraw && view.pending > 0) deckHint = `Draw ${view.pending}×`;
   else if (canDraw && !canAnswer) deckHint = "Draw";
+  const help = peek !== null && view.hand.includes(peek) ? CARD_HELP[cardOf(peek).value] : undefined;
   const deckBubble = deckHint ?? (!over && view.pending > 0 ? `+${view.pending + view.paid}` : null);
 
   // A catch goes first: it is gone after the next move, and calling UNO is not.
@@ -428,13 +475,16 @@ export function UnoTable({
           ) : (
             <>
               {view.seat === -1 && <p className={styles.watching}>You are watching. You play in the next round.</p>}
-              {view.seat !== -1 && <div className={styles.mine}>{nameTag(view.seat, view.hand.length, true)}</div>}
+              {view.seat !== -1 && <div className={styles.mine}>
+                {nameTag(view.seat, view.hand.length, true)}
+                {help && <p id="card-help" role="tooltip" className={styles.help}><strong>{cardName(peek!)}</strong> {help}</p>}
+              </div>}
               <ul className={styles.hand} aria-label={`Your hand, ${hand.length} cards`} data-turn={myTurn}>
                 {hand.map((card, i) => {
                   const order = choosing.indexOf(card) + 1;
                   const offset = hand.length > 1 ? (i / (hand.length - 1)) * 2 - 1 : 0;
                   return (
-                    <li key={card} style={{ "--offset": offset, "--i": i } as CSSProperties}>
+                    <li key={card} style={{ "--offset": offset, "--i": i } as CSSProperties} {...peekProps(card)}>
                       <motion.div
                         layoutId={`card-${card}`}
                         layoutDependency={hand.join()}
@@ -445,6 +495,7 @@ export function UnoTable({
                           type="button"
                           className={styles.card}
                           aria-label={building && order > 0 ? `${cardName(card)}, number ${order} in the set` : cardName(card)}
+                          aria-describedby={help && peek === card ? "card-help" : undefined}
                           aria-pressed={order > 0 ? true : undefined}
                           disabled={busy || (!playable(card) && !canJoin(card))}
                           onClick={() => tapCard(card)}
