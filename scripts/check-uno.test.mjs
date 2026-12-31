@@ -896,7 +896,16 @@ test("a queue that runs out of time fills with bots of average ELO, and they pla
   assert.equal(started.rules.colorRoulette, true);
   assert.deepEqual(started.players.filter((player) => player.bot).map((player) => player.elo), [800, 800]);
   let now = 61_000;
-  while (both(now).stage === "playing" && now < 5_000_000) now += 1000;
+  while (both(now).stage === "playing" && now < 5_000_000) {
+    now += 1000;
+    // People who only draw can end up with the whole deck, and then nobody can move again.
+    for (const token of ["pia", "quin"]) {
+      const view = getRoom(code, "q", token, now);
+      if (view.stage === "playing" && view.game.turn === view.seat) {
+        actInRoom(code, "q", token, turnActions(view.game)[0], now);
+      }
+    }
+  }
   const over = both(now);
   assert.equal(over.stage, "closed");
   assert.ok(over.game.log.length > 0);
