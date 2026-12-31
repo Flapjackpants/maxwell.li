@@ -32,6 +32,8 @@ const FANS_ON_DESKTOP = 5;
 /** Past this many, a tile is only a name and a number. */
 const MAX_TILES = 9;
 const FLIGHT_MS = 420;
+/** Seconds between the cards of one move as they land on the pile. */
+const LANDING_GAP = 0.16;
 const LONG_PRESS_MS = 400;
 const SPRING = { type: "spring", stiffness: 420, damping: 26 } as const;
 
@@ -347,10 +349,16 @@ export function UnoTable({
   else if (view.turn === view.seat) status = "Your turn";
 
   const top = view.discard[view.discard.length - 1];
-  const pile = view.discard.slice(-PILE_SIZE);
   const hand = sortHand(view.hand, view.rules.sets);
-  const lastPlay = view.log.findLast((event) => event.type === "play");
+  const lastPlayAt = view.log.findLastIndex((event) => event.type === "play");
+  const lastPlay = view.log[lastPlayAt];
   const iPlayedTop = waiting || lastPlay?.seat === view.seat;
+  // Every card of the last move lands on its own, including those that Discard All took along.
+  const dump = view.log[lastPlayAt + 1];
+  let landed = 1;
+  if (waiting) landed = sent.cards.length;
+  else if (lastPlay?.type === "play") landed = lastPlay.cards.length + (dump?.type === "dump" ? dump.count : 0);
+  const pile = view.discard.slice(-Math.max(PILE_SIZE, landed + 1));
   const canCall =
     !over && !view.rules.automatic && (view.exposed === view.seat ||
       (myTurn && view.called !== view.seat && canReachOne(view, view.hand)));
@@ -449,13 +457,14 @@ export function UnoTable({
               disabled={busy || !pileHint}
               onClick={() => onAction({ type: canCatch ? "catch" : "uno" })}
             >
-              {pile.map((card) => (
+              {pile.map((card, i) => (
                 <motion.span
                   key={card}
                   layoutId={`card-${card}`}
                   layoutDependency={view.discard.length}
-                  initial={iPlayedTop ? false : { y: -220, scale: 1.5, rotate: -40 }}
-                  animate={{ y: 0, scale: 1, rotate: ((card * 47) % 25) - 12 }}
+                  initial={iPlayedTop ? false : { y: -220, scale: 1.5, rotate: -40, opacity: 0 }}
+                  animate={{ y: 0, scale: 1, rotate: ((card * 47) % 25) - 12, opacity: 1 }}
+                  transition={{ ...SPRING, delay: Math.max(0, i - (pile.length - landed)) * LANDING_GAP }}
                 >
                   <CardFace card={card} paint={card === top ? view.color : null} />
                 </motion.span>
@@ -464,7 +473,12 @@ export function UnoTable({
                 <span className={styles.bubble} data-hot={pileHint !== null}>{pileHint ?? "UNO called"}</span>
               )}
             </button>
-            {shout && <p key={moment} className={styles.shout} aria-hidden="true">{shout}</p>}
+            {/* Waits for the last card, so it never hides the others landing. */}
+            {shout && (
+              <p key={moment} className={styles.shout} style={{ animationDelay: `${(landed - 1) * LANDING_GAP}s` }} aria-hidden="true">
+                {shout}
+              </p>
+            )}
           </div>
 
           {over ? (
