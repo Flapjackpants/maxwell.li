@@ -181,6 +181,13 @@ export function UnoTable({
     return () => onTint(null);
   }, [view.color, onTint]);
 
+  // A crowd scrolls on its own, so keep whoever is playing in sight.
+  useEffect(() => {
+    const seat = table.current?.querySelector<HTMLElement>(`[data-seat="${view.turn}"]`);
+    const list = seat?.parentElement;
+    if (seat && list) list.scrollTo({ top: seat.offsetTop - (list.clientHeight - seat.offsetHeight) / 2 });
+  }, [table, view.turn]);
+
   const lastEvent = view.log[view.log.length - 1];
   const shout = shoutFor(lastEvent);
   // Changes with every move, so the same word can pop twice in a row.
@@ -356,7 +363,7 @@ export function UnoTable({
                     <strong>{players[seat].name}</strong>
                     <span>
                       <b key={count}>{count}</b> {count === 1 ? "card" : "cards"}
-                      {" · "}{players[seat].wins} {players[seat].wins === 1 ? "win" : "wins"}
+                      {layout !== "names" && ` · ${players[seat].wins} ${players[seat].wins === 1 ? "win" : "wins"}`}
                       {players[seat].bot && " · bot"}
                       {players[seat].away && " · away"}
                     </span>

@@ -439,6 +439,8 @@
   max-height: min(28rem, 60dvh);
   padding: 0 0 0 var(--s-3);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #52666d transparent;
   border-top: 2px solid var(--panel);
 }
 
@@ -536,6 +538,11 @@
 
 .value {
   font-size: 3.25rem;
+}
+
+/* Three characters instead of two. */
+.face[data-value="wild10"] .value {
+  zoom: 0.72;
 }
 
 .value svg {
@@ -777,8 +784,10 @@
 
 /* A crowd only gets names, in a list that scrolls on its own. */
 .opponents[data-layout="names"] {
+  position: relative;
   max-height: 24dvh;
   overflow-y: auto;
+  scrollbar-width: none;
   gap: var(--s-1);
   padding: 3px;
 }

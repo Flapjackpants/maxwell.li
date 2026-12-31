@@ -50,7 +50,7 @@ function Symbol({ value }: { value: Value }) {
 export function CardFace({ card }: { card: number }) {
   const { color, value } = cardOf(card);
   return (
-    <span className={styles.face} data-color={color ?? "wild"} aria-hidden="true">
+    <span className={styles.face} data-color={color ?? "wild"} data-value={value} aria-hidden="true">
       <span className={styles.corner}>
         <Symbol value={value} />
         {color && <small>{color[0].toUpperCase()}</small>}
