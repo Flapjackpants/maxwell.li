@@ -55,6 +55,9 @@
 }
 
 .header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
   height: var(--header-room);
   padding: var(--s-2) var(--gutter);
 }
@@ -256,8 +259,11 @@
   gap: var(--s-2);
 }
 
+.header > .btn,
 .gameMenu > .btn {
+  min-width: 2.75rem;
   min-height: 2.5rem;
+  padding-inline: var(--s-2);
 }
 
 .watching {
@@ -1203,8 +1209,10 @@
     flex-basis: 2rem;
   }
 
+  .header > .btn,
   .gameMenu > .btn {
     min-height: 2.75rem;
+    padding-inline: var(--s-4);
   }
 
   .felt {

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SoundButton } from "./SoundButton";
 import styles from "./uno.module.css";
 
 export default function UnoLayout({
@@ -10,6 +11,7 @@ export default function UnoLayout({
     <div className={styles.shell}>
       <header className={styles.header}>
         <Link href="/">← Home</Link>
+        <SoundButton />
       </header>
       <main className={styles.main}>{children}</main>
     </div>
