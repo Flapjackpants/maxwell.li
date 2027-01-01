@@ -2,18 +2,18 @@
 @import "./styles/portfolio.css";
 
 /* ═══ Design tokens ═══════════════════════════════════════════════════════
- * One small system. Home + /projects (app/styles/portfolio.css) use ONLY these.
+ * One small system. Home, /projects and /youtube (app/styles/portfolio.css) use ONLY these.
  */
 :root {
   /* Neutral ramp. Never use n-500 for text under 18px. */
   --n-950: #030504;
-  --n-900: #07100b;
-  --n-800: #0e1c14;
-  --n-700: #1b3325;
-  --n-500: #3f7a55;
-  --n-400: #7fd69b;
-  --n-200: #c4f7d2;
+  --n-900: #191919;
+  --n-500: #767676;
+  --n-400: #afafac;
+  --n-200: #dbdbd8;
   --n-50: #f2fff5;
+  --portfolio-bg: #101010;
+  --foreground: #f5f5f2;
 
   /* Accent: links, primary action, active selection, focus ring. */
   --accent: #c6ff3d;
@@ -26,38 +26,39 @@
   --spec-cyan: #3fe8e0;
   --sun-peach: #f3c9a5;
   --sun-maroon: #5c0f24;
-  --spectrum-stops: var(--n-500), var(--accent);
 
   --success: #4ade80;
   --warning: #fbbf24;
-  --error: #f87171;
 
   /* Lines + surfaces */
-  --line: rgb(127 214 155 / 0.18);
-  --line-strong: rgb(127 214 155 / 0.38);
-  --surface: rgb(3 5 4 / 0.82);
+  --line: rgb(255 255 255 / 0.14);
+  --line-strong: rgb(255 255 255 / 0.28);
 
   /* Type */
   --font-mono: var(--font-mono-accent), ui-monospace, "SF Mono", "Consolas",
     monospace;
-  --font-body: var(--font-mono);
-  --font-display: var(--font-bodoni), "Didot", "Bodoni 72", Georgia, serif;
+  --font-body: "Helvetica Neue", system-ui, sans-serif;
   --font-hud: var(--font-vt323), var(--font-mono);
   --fs-xs: 0.75rem;
   --fs-sm: 0.875rem;
   --fs-base: 1rem;
   --fs-hud: 1.125rem;
   --fs-lg: 1.375rem;
-  --fs-xl: 2rem;
+  --fs-xl: clamp(1.5rem, 2.25vw, 2rem);
   --fs-2xl: 3.25rem;
-  --fs-section: clamp(2.5rem, 6vw, 5rem);
+  --fs-section: clamp(2.25rem, 4.5vw, 3.5rem);
+  --fs-prose: clamp(1.0625rem, 1rem + 0.2vw, 1.125rem);
+  --fs-hero-name: clamp(3rem, 15vw, 6.5rem);
+  --fs-hero-body: clamp(1.125rem, 1.45vw, 1.25rem);
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
-  --lh-body: 1.7;
+  --lh-body: 1.55;
+  --lh-prose: 1.65;
   --lh-tight: 1.15;
   --track-mono: 0.12em;
   --track-hud: 0.08em;
+  --tracking-title: -0.025em;
 
   /* Space (4px base) */
   --s-1: 0.25rem;
@@ -102,6 +103,7 @@
   --deck-info-min: 16rem;
   --rail-dot: 0.5rem;
   --rail-gap: var(--s-6);
+  --social-size: var(--s-12);
 
   /* Win95 chrome */
   --win-grey: #c0c0c0;
@@ -117,15 +119,7 @@
   --win-raised: inset -1px -1px 0 var(--win-dark), inset 1px 1px 0 var(--win-light), inset -2px -2px 0 var(--win-shadow), inset 2px 2px 0 var(--win-mid);
   --win-sunken: inset 1px 1px 0 var(--win-shadow), inset -1px -1px 0 var(--win-light), inset 2px 2px 0 var(--win-dark), inset -2px -2px 0 var(--win-mid);
 
-  /* Background */
-  --page-gradient: linear-gradient(to bottom, #000 0%, #020104 45%, var(--uv-deep) 78%, #3b1075 100%);
-  --page-vignette: linear-gradient(
-    to bottom,
-    rgb(3 5 4 / 0.4),
-    transparent,
-    rgb(3 5 4 / 0.6)
-  );
-  --stripe-period: 1rem;
+  /* Tooltip and photo texture */
   --scanlines: repeating-linear-gradient(
     to bottom,
     rgb(0 0 0 / 0.04) 0,
@@ -143,45 +137,21 @@
   }
 }
 
+@media (min-width: 1024px) {
+  :root {
+    --fs-hero-name: min(9vw, 6.75rem);
+  }
+}
+
 @media (max-width: 639px) {
   :root {
     --fs-2xl: 2.5rem;
   }
 }
 
-/* Home and projects share a neutral palette. The artwork and ASCII keep their own fonts and colors. */
-.portfolio-root {
-  --portfolio-bg: #101010;
-  --foreground: #f5f5f2;
-  --n-900: #191919;
-  --n-500: #767676;
-  --n-400: #afafac;
-  --n-200: #dbdbd8;
-  --line: rgb(255 255 255 / 0.14);
-  --line-strong: rgb(255 255 255 / 0.28);
-  --font-body: "Helvetica Neue", system-ui, sans-serif;
-  --font-display: var(--font-body);
-  --fs-hero-name: clamp(3rem, 15vw, 6.5rem);
-  --fs-hero-body: clamp(1.125rem, 1.45vw, 1.25rem);
-  --tracking-title: -0.025em;
-  --fs-section: clamp(2.25rem, 4.5vw, 3.5rem);
-  --fs-xl: clamp(1.5rem, 2.25vw, 2rem);
-  --fs-prose: clamp(1.0625rem, 1rem + 0.2vw, 1.125rem);
-  --lh-body: 1.55;
-  --lh-prose: 1.65;
-  --social-size: var(--s-12);
-}
-
-@media (min-width: 1024px) {
-  .portfolio-root {
-    --fs-hero-name: min(9vw, 6.75rem);
-  }
-}
-
 /* ═══ Legacy tokens — used by the /retro "About" classes ═══════════════ */
 :root {
   --background: var(--n-950);
-  --foreground: var(--n-50);
 
   --text-white: #fff;
   --text-muted: rgb(163 163 163);
@@ -424,54 +394,7 @@ body {
   position: fixed;
   inset: 0;
   z-index: 0;
-  background: var(--n-950);
-}
-
-.portfolio-bg__gradient {
-  position: absolute;
-  inset: 0;
-  background: var(--page-gradient);
-}
-
-.portfolio-bg__grid {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(var(--line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--line) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: linear-gradient(to bottom, transparent, #000);
-}
-
-.portfolio-bg__stripes {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: calc(40% + var(--stripe-period));
-  background: repeating-linear-gradient(
-    to bottom,
-    rgb(106 31 184 / 0.22) 0,
-    rgb(106 31 184 / 0.22) 1px,
-    transparent 1px,
-    transparent var(--stripe-period)
-  );
-  mask-image: linear-gradient(to bottom, transparent, #000);
-  animation: stripe-drift 24s linear infinite;
-}
-
-@keyframes stripe-drift {
-  to { transform: translateY(var(--stripe-period)); }
-}
-
-.portfolio-bg__vignette {
-  position: absolute;
-  inset: 0;
-  background: var(--page-vignette);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .portfolio-bg__stripes { animation: none; }
+  background: var(--portfolio-bg);
 }
 
 /* Invisible hit target: bottom-right corner → `/retro` Y2K alternate view */

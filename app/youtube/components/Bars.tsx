@@ -33,7 +33,7 @@ export function ColumnChart({
               }
               style={{ "--bar": `${(p.value / max) * 100}%` } as React.CSSProperties}
             >
-              <span className="mono-data yt-columns__value">
+              <span className="yt-columns__value">
                 {formatCompact(p.value)}
               </span>
               <div className="yt-columns__bar" aria-hidden="true" />
@@ -76,7 +76,7 @@ export function BarList({
                   style={{ "--bar": `${item.percent}%` } as React.CSSProperties}
                 />
               </div>
-              <span className="mono-data">{formatPercent(item.percent)}</span>
+              <span>{formatPercent(item.percent)}</span>
             </li>
           ))}
         </ul>

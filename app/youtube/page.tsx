@@ -90,7 +90,6 @@ export default async function YoutubeSponsorPage({
       </div>
 
       <header className="page-head">
-        <p className="eyebrow">SPONSOR_KIT // YOUTUBE</p>
         <h1 className="page-head__title">FJP on YouTube</h1>
         <p className="page-head__lede">{CHANNEL.overview}</p>
         <p className="yt-badge">
@@ -98,7 +97,7 @@ export default async function YoutubeSponsorPage({
         </p>
         <div className="yt-actions">
           <a
-            className="yt-button"
+            className="btn btn--primary"
             href={CHANNEL.url}
             target="_blank"
             rel="noopener noreferrer"
@@ -138,7 +137,7 @@ export default async function YoutubeSponsorPage({
         <dl className="yt-kpis">
           <div className="yt-kpi">
             <dt>Views</dt>
-            <dd className="mono-data">{formatCompact(last28.views)}</dd>
+            <dd>{formatCompact(last28.views)}</dd>
             {delta !== null && (
               <dd className="yt-kpi__delta">
                 {delta < 0 ? "−" : "+"}
@@ -148,24 +147,24 @@ export default async function YoutubeSponsorPage({
           </div>
           <div className="yt-kpi">
             <dt>Watch time</dt>
-            <dd className="mono-data">{last28.watchHours.toLocaleString()} hrs</dd>
+            <dd>{last28.watchHours.toLocaleString()} hrs</dd>
           </div>
           <div className="yt-kpi">
             <dt>New subscribers</dt>
-            <dd className="mono-data">+{last28.subscribersGained}</dd>
+            <dd>+{last28.subscribersGained}</dd>
           </div>
           <div className="yt-kpi">
             <dt>Total subscribers</dt>
-            <dd className="mono-data">{data.subscriberCount.toLocaleString()}</dd>
+            <dd>{data.subscriberCount.toLocaleString()}</dd>
           </div>
           <div className="yt-kpi">
             <dt>Avg view duration</dt>
-            <dd className="mono-data">{formatDuration(last28.avgViewDurationSec)}</dd>
+            <dd>{formatDuration(last28.avgViewDurationSec)}</dd>
           </div>
           {last28.engagementRate !== null && (
             <div className="yt-kpi">
               <dt>Engagement rate</dt>
-              <dd className="mono-data">{formatPercent(last28.engagementRate, 2)}</dd>
+              <dd>{formatPercent(last28.engagementRate, 2)}</dd>
             </div>
           )}
         </dl>
@@ -200,7 +199,7 @@ export default async function YoutubeSponsorPage({
           <div>
             <BarList title="Age" items={audience.age} highlightMax />
             {audience.malePercent !== null && (
-              <p className="mono-data">{formatPercent(audience.malePercent)} male</p>
+              <p>{formatPercent(audience.malePercent)} male</p>
             )}
           </div>
           <BarList title="Top countries" items={audience.countries} />
@@ -216,19 +215,19 @@ export default async function YoutubeSponsorPage({
         <dl className="yt-kpis">
           <div className="yt-kpi">
             <dt>Unique monthly viewers</dt>
-            <dd className="mono-data">{formatCompact(STUDIO_REACH.uniqueMonthlyViewers)}</dd>
+            <dd>{formatCompact(STUDIO_REACH.uniqueMonthlyViewers)}</dd>
           </div>
           <div className="yt-kpi">
             <dt>New to the channel</dt>
-            <dd className="mono-data">{formatPercent(STUDIO_REACH.newViewerPercent)}</dd>
+            <dd>{formatPercent(STUDIO_REACH.newViewerPercent)}</dd>
           </div>
           <div className="yt-kpi">
             <dt>Thumbnail CTR</dt>
-            <dd className="mono-data">{formatPercent(STUDIO_REACH.ctrPercent)}</dd>
+            <dd>{formatPercent(STUDIO_REACH.ctrPercent)}</dd>
           </div>
           <div className="yt-kpi">
             <dt>Impressions (12 mo)</dt>
-            <dd className="mono-data">{formatCompact(STUDIO_REACH.impressions12mo)}</dd>
+            <dd>{formatCompact(STUDIO_REACH.impressions12mo)}</dd>
           </div>
         </dl>
         <p className="yt-muted">
@@ -280,7 +279,7 @@ export default async function YoutubeSponsorPage({
                     sizes="(min-width: 48rem) 33vw, 100vw"
                   />
                 )}
-                <span className="yt-video__rank mono-data">#{i + 1}</span>
+                <span className="yt-video__rank">#{i + 1}</span>
               </div>
             );
             return (
@@ -302,7 +301,7 @@ export default async function YoutubeSponsorPage({
                   )}
                 </h3>
                 <p className="yt-muted">{formatMonth(v.publishedAt.slice(0, 7))}</p>
-                <dl className="yt-video__stats mono-data">
+                <dl className="yt-video__stats">
                   <div>
                     <dt>Views</dt>
                     <dd>{formatCompact(v.views)}</dd>
@@ -338,7 +337,7 @@ export default async function YoutubeSponsorPage({
             <li key={r.format} className="yt-rate">
               <h3>{r.format}</h3>
               <p>{r.included}</p>
-              <p className="yt-rate__price mono-data">{r.rate}</p>
+              <p className="yt-rate__price">{r.rate}</p>
             </li>
           ))}
         </ul>

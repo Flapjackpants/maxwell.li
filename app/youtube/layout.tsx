@@ -13,9 +13,8 @@ export default function YoutubeLayout({
         <header className="site-header">
           <div className="site-header__inner">
             <Link href="/" className="site-brand">
-              ← Index
+              ← Home
             </Link>
-            <span className="site-label">MEDIA_KIT // YOUTUBE</span>
           </div>
         </header>
         <div className="site-main">{children}</div>
