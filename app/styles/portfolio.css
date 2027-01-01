@@ -1542,7 +1542,8 @@ html:has(.photo-viewer[open][data-gutter]) { scrollbar-gutter: stable; }
 
 .yt-columns__bar {
   width: 100%;
-  height: var(--bar);
+  /* The rest of the column holds the value and label; without it tall bars shrink to one height. */
+  height: calc(var(--bar) * 0.75);
   background: repeating-linear-gradient(to top, var(--n-400) 0 3px, transparent 3px 5px);
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
 }
