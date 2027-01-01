@@ -119,7 +119,8 @@ const FOLDERS: { title: string; rules: RuleText[] }[] = [
   },
 ];
 
-const TOGGLES = Object.keys(DEFAULT_RULES).filter((key) => key !== "handSize") as Toggle[];
+/** What Cruelty turns on. Shuffle Hands and Swap Hands are among these, so their cards stay in the game. */
+const CRUEL = Object.keys(DEFAULT_RULES).filter((key) => key !== "handSize" && key !== "automatic") as Toggle[];
 
 const GAME_FLOW = FOLDERS[FOLDERS.length - 1];
 
@@ -140,14 +141,14 @@ export function RuleToggles({
       ...list.filter(isChecked).map(({ label }) => label),
     ].join(", ") || "None";
 
-  const cruel = TOGGLES.every((key) => rules[key]);
+  const cruel = CRUEL.every((key) => rules[key]);
 
   return (
     <details className={styles.dropdown}>
       <summary>
         <span className={styles.grow}>
           Game rules
-          <small>{cruel ? "Cruelty: everything is on" : summarize(FOLDERS.flatMap((folder) => folder.rules), true)}</small>
+          <small>{cruel ? `Cruelty${rules.automatic ? ", Automatic draw and UNO" : ""}` : summarize(FOLDERS.flatMap((folder) => folder.rules), true)}</small>
         </span>
         <ChevronDown aria-hidden="true" />
       </summary>
@@ -159,15 +160,14 @@ export function RuleToggles({
               checked={cruel}
               onChange={({ target }) =>
                 onChange({
-                  ...DEFAULT_RULES,
-                  ...(target.checked && Object.fromEntries(TOGGLES.map((key) => [key, true]))),
-                  handSize: rules.handSize,
+                  ...rules,
+                  ...Object.fromEntries(CRUEL.map((key) => [key, target.checked || DEFAULT_RULES[key]])),
                 })
               }
             />
             <span>
               Cruelty
-              <small>Turns on every rule and puts every card in the game, Shuffle Hands and Swap Hands included.</small>
+              <small>Turns on every rule except automatic draw and UNO. Shuffle Hands and Swap Hands stay in the game.</small>
             </span>
           </label>
         </fieldset>
