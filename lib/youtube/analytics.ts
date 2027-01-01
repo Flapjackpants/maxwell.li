@@ -2,7 +2,7 @@ import { unstable_cache } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
-import { resolveAccessToken } from "@/lib/dashboard/oauth/flow";
+import { resolveGoogleAccessToken } from "@/lib/google/tokens";
 import { STATIC_ANALYTICS } from "./sponsor-kit";
 import type { Share, SponsorAnalytics, TopVideo } from "./types";
 
@@ -225,7 +225,7 @@ type PlaylistResponse = {
 
 async function loadLiveAnalytics(): Promise<SponsorAnalytics> {
   const userId = await getAnalyticsUserId();
-  const token = await resolveAccessToken(userId, "google");
+  const token = await resolveGoogleAccessToken(userId);
   if (!token) throw new Error("No Google token for admin user");
 
   const w = dateWindows();

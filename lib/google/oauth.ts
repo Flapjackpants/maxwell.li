@@ -1,24 +1,12 @@
+import { SignJWT, jwtVerify } from "jose";
 import { getAppOrigin } from "@/lib/app-url";
 
 const GOOGLE_SCOPES = [
-  "openid",
-  "email",
-  "https://www.googleapis.com/auth/gmail.readonly",
-  "https://www.googleapis.com/auth/calendar.readonly",
   "https://www.googleapis.com/auth/youtube.readonly",
   "https://www.googleapis.com/auth/yt-analytics.readonly",
-  "https://www.googleapis.com/auth/spreadsheets.readonly",
 ].join(" ");
 
-const SLACK_SCOPES = [
-  "channels:history",
-  "channels:read",
-  "groups:history",
-  "groups:read",
-  "im:history",
-  "mpim:history",
-  "users:read",
-].join(",");
+const STATE_AUDIENCE = "google-oauth";
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -26,16 +14,38 @@ function requireEnv(name: string): string {
   return value;
 }
 
-export function getGoogleRedirectUri(): string {
+function getStateSecret() {
+  return new TextEncoder().encode(requireEnv("SESSION_SECRET"));
+}
+
+/** Signed `state`, so the callback only accepts a login this user started. */
+export async function signGoogleState(userId: number): Promise<string> {
+  return new SignJWT({ userId })
+    .setProtectedHeader({ alg: "HS256" })
+    .setAudience(STATE_AUDIENCE)
+    .setExpirationTime("30m")
+    .sign(getStateSecret());
+}
+
+export async function verifyGoogleState(
+  state: string,
+  userId: number,
+): Promise<boolean> {
+  try {
+    const { payload } = await jwtVerify(state, getStateSecret(), {
+      audience: STATE_AUDIENCE,
+    });
+    return payload.userId === userId;
+  } catch {
+    return false;
+  }
+}
+
+// The path is the redirect URI registered in the Google Cloud console; change both together.
+function getGoogleRedirectUri(): string {
   const explicit = process.env.GOOGLE_REDIRECT_URI?.trim();
   if (explicit) return explicit;
   return `${getAppOrigin()}/api/dashboard/oauth/google/callback`;
-}
-
-export function getSlackRedirectUri(): string {
-  const explicit = process.env.SLACK_REDIRECT_URI?.trim();
-  if (explicit) return explicit;
-  return `${getAppOrigin()}/api/dashboard/oauth/slack/callback`;
 }
 
 export function getGoogleAuthorizeUrl(state: string): string {
@@ -128,61 +138,5 @@ export async function refreshGoogleAccessToken(refreshToken: string): Promise<{
     expiresAt: data.expires_in
       ? new Date(Date.now() + data.expires_in * 1000)
       : null,
-  };
-}
-
-export function getSlackAuthorizeUrl(state: string): string {
-  const clientId = requireEnv("SLACK_CLIENT_ID");
-  const params = new URLSearchParams({
-    client_id: clientId,
-    // Bot scopes minimal; user_scope for reading history as the user
-    scope: "channels:read",
-    user_scope: SLACK_SCOPES,
-    redirect_uri: getSlackRedirectUri(),
-    state,
-  });
-  return `https://slack.com/oauth/v2/authorize?${params}`;
-}
-
-export async function exchangeSlackCode(code: string): Promise<{
-  accessToken: string;
-  scopes: string;
-}> {
-  const clientId = requireEnv("SLACK_CLIENT_ID");
-  const clientSecret = requireEnv("SLACK_CLIENT_SECRET");
-
-  const res = await fetch("https://slack.com/api/oauth.v2.access", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      code,
-      redirect_uri: getSlackRedirectUri(),
-    }),
-  });
-
-  const data = (await res.json()) as {
-    ok: boolean;
-    error?: string;
-    access_token?: string;
-    authed_user?: { access_token?: string; scope?: string };
-    scope?: string;
-  };
-
-  if (!data.ok) {
-    throw new Error(`Slack token exchange failed: ${data.error ?? "unknown"}`);
-  }
-
-  // Prefer user token for reading channels the user is in
-  const accessToken =
-    data.authed_user?.access_token ?? data.access_token;
-  if (!accessToken) {
-    throw new Error("Slack response missing access token");
-  }
-
-  return {
-    accessToken,
-    scopes: data.authed_user?.scope ?? data.scope ?? SLACK_SCOPES,
   };
 }

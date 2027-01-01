@@ -77,7 +77,7 @@ export const orderItems = sqliteTable("order_items", {
   quantity: integer("quantity").notNull(),
 });
 
-/** Per-admin dashboard module toggles + module-specific JSON config. */
+/** Unused since /dashboard was removed. Kept so drizzle-kit does not drop the table and its data. */
 export const dashboardSettings = sqliteTable("dashboard_settings", {
   userId: integer("user_id")
     .primaryKey()
@@ -88,7 +88,7 @@ export const dashboardSettings = sqliteTable("dashboard_settings", {
     .default(sql`(unixepoch())`),
 });
 
-/** Encrypted OAuth / API tokens for dashboard providers (google, slack, canvas). */
+/** Encrypted OAuth tokens. /youtube reads the "google" row; other providers are left over from /dashboard. */
 export const dashboardOauthTokens = sqliteTable("dashboard_oauth_tokens", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   userId: integer("user_id")
@@ -136,7 +136,7 @@ export const blogPosts = sqliteTable("blog_posts", {
     .default(sql`(unixepoch())`),
 });
 
-/** Application stats shown on /apply when the Google Sheet cannot be read. Single row with id = 1. */
+/** Unused since /apply was removed. Kept so drizzle-kit does not drop the table and its data. */
 export const applicationSnapshot = sqliteTable("application_snapshot", {
   id: integer("id").primaryKey(),
   statsJson: text("stats_json").notNull(),

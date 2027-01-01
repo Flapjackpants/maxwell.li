@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { Youtube } from "lucide-react";
+import { getAdminSession } from "@/lib/auth/require-user";
 import { getSponsorAnalytics } from "@/lib/youtube/analytics";
 import {
   CHANNEL,
@@ -33,8 +34,16 @@ export const metadata: Metadata = {
     "Live channel stats, audience and rates for sponsoring FJP (@flapjackpants), a Minecraft building channel.",
 };
 
-export default async function YoutubeSponsorPage() {
-  const data = await getSponsorAnalytics();
+export default async function YoutubeSponsorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ google?: string }>;
+}) {
+  const [data, admin, { google }] = await Promise.all([
+    getSponsorAnalytics(),
+    getAdminSession(),
+    searchParams,
+  ]);
   const live = data.source === "live";
   const { last28, audience, featured, channel } = data;
   const delta =
@@ -101,6 +110,17 @@ export default async function YoutubeSponsorPage() {
             Book a sponsorship →
           </a>
         </div>
+        {admin && (
+          <p className="yt-muted" role="status">
+            Only you see this.{" "}
+            {google === "connected" && "Google is connected. "}
+            {google === "failed" && "Google did not connect. "}
+            {/* A plain link: next/link would prefetch the redirect. */}
+            <a className="text-link" href="/api/youtube/connect">
+              Reconnect Google
+            </a>
+          </p>
+        )}
         <ul className="tag-list">
           <li className="tag">Minecraft</li>
           <li className="tag">Survival building</li>

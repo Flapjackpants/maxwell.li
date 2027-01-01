@@ -36,8 +36,7 @@
   text-shadow: 0.04em 0.04em 0 var(--uv);
 }
 
-.site-root::after,
-.dash-root::after {
+.site-root::after {
   content: "";
   position: fixed;
   inset: 0;
@@ -210,7 +209,7 @@ html:has(.projects-main) { scroll-behavior: auto; }
   scroll-margin-top: var(--s-16);
 }
 
-/* ─── Buttons (also used by /dashboard) ─────────────────────────────────── */
+/* ─── Buttons ───────────────────────────────────────────────────────────── */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -289,7 +288,7 @@ html:has(.projects-main) { scroll-behavior: auto; }
   height: var(--s-6);
 }
 
-/* Win95 buttons, scoped so /dashboard keeps its own look. */
+/* Win95 buttons. */
 .site-root .btn,
 .site-root .icon-btn {
   border: 0;
@@ -1794,37 +1793,4 @@ html:has(.photo-viewer[open][data-gutter]) { scrollbar-gutter: stable; }
   .yt-embeds {
     grid-template-columns: repeat(2, 1fr);
   }
-}
-
-/* ─── /apply ─── */
-.apply-table-wrap {
-  overflow-x: auto;
-  margin-top: var(--s-6);
-}
-
-.apply-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-sm);
-  text-align: left;
-}
-
-.apply-table :is(th, td) {
-  padding: var(--s-3) var(--s-4) var(--s-3) 0;
-  border-bottom: 1px solid var(--line-strong);
-}
-
-.apply-table :is(th, td):not(:nth-child(2)) {
-  white-space: nowrap;
-}
-
-.apply-table :is(th, td):nth-child(2) {
-  min-width: calc(var(--s-32) * 2);
-}
-
-.apply-table thead th {
-  font-family: var(--font-hud);
-  font-size: var(--fs-hud);
-  text-transform: uppercase;
-  color: var(--n-400);
 }
