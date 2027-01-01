@@ -29,6 +29,7 @@ function useRoom(code: string) {
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
+  const lastSent = useRef<Promise<unknown>>(Promise.resolve());
   const latest = useRef<{ version: number; text: string } | null>(null);
   const url = `/api/uno/rooms/${code}`;
 
@@ -104,10 +105,17 @@ function useRoom(code: string) {
     }
   }
 
+  /**
+   * Actions reach the server in the order they were made, so UNO can be called while a card is still on its way.
+   * Calling UNO and catching never lock the cards.
+   */
   const send: Send = async (action) => {
-    setBusy(true);
-    setError(await post(action));
-    setBusy(false);
+    const locks = action.type !== "uno" && action.type !== "catch";
+    if (locks) setBusy(true);
+    const result = lastSent.current.then(() => post(action));
+    lastSent.current = result;
+    setError(await result);
+    if (locks) setBusy(false);
   };
   /** Apart from `send`, so a message never locks the cards. */
   const say = (text: string) => post({ type: "chat", text });

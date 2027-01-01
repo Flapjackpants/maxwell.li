@@ -39,7 +39,7 @@ export function cardCues(cards: number[]): Cue[] {
   }
 }
 
-/** The sounds for everything that happened between two views, in order. The viewer's own plays sound on tap instead. */
+/** The sounds for everything that happened between two views, in order. What the viewer does by tapping, playing a card or calling UNO, sounds on tap instead. */
 export function cuesFor(prev: View | null, next: View): Cue[] {
   const { seat } = next;
   const fresh = prev
@@ -48,8 +48,6 @@ export function cuesFor(prev: View | null, next: View): Cue[] {
   if (!prev && !fresh) return [];
   const old = fresh ? null : prev;
   const cues: Cue[] = fresh ? ["deal"] : [];
-
-  if (seat !== -1 && next.called === seat && old?.called !== seat) cues.push("uno");
 
   // Penalty cards the viewer already heard, one by one, before the log gets them all at once.
   let heard = old?.turn === seat ? old.paid : 0;
@@ -62,7 +60,7 @@ export function cuesFor(prev: View | null, next: View): Cue[] {
       if (event.seat === seat) heard = 0;
     } else if (event.type === "bets") {
       cues.push(...run("draw", event.changes.find((change) => change.seat === seat)?.change ?? 0));
-    } else {
+    } else if (event.type !== "uno" || event.seat !== seat || next.rules.automatic) {
       cues.push(event.type);
     }
   }

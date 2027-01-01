@@ -36,6 +36,8 @@ const FANS_ON_DESKTOP = 5;
 /** Past this many, a tile is only a name and a number. */
 const MAX_TILES = 9;
 const FLIGHT_MS = 420;
+/** Between two cards flying out of the deck, and between two numbers of the draw counter. */
+const COUNT_STEP_MS = 130;
 /** Seconds between the cards of one move as they land on the pile. */
 const LANDING_GAP = 0.16;
 const LONG_PRESS_MS = 400;
@@ -88,7 +90,7 @@ function useFlights(table: React.RefObject<HTMLDivElement | null>, view: View, s
               { transform: `translate(${x}px, ${y}px)`, opacity: 1 },
               { transform: `translate(${endX}px, ${endY}px) rotate(180deg) scale(0.5)`, opacity: 1 },
             ],
-            { duration: FLIGHT_MS, delay: order * 130, easing: "ease-in-out", fill: "backwards" },
+            { duration: FLIGHT_MS, delay: order * COUNT_STEP_MS, easing: "ease-in-out", fill: "backwards" },
           )
           .finished.catch(() => {})
           .then(() => card.remove());
@@ -181,11 +183,24 @@ function usePeek() {
   return { peek, peekProps };
 }
 
+/** Counts up to the cards drawn so far, and fades once the whole penalty is in. */
+function DrawCount({ count, done }: { count: number; done: boolean }) {
+  const [shown, setShown] = useState(1);
+  useEffect(() => {
+    if (shown >= count) return;
+    const timer = setTimeout(() => setShown(shown + 1), COUNT_STEP_MS);
+    return () => clearTimeout(timer);
+  }, [shown, count]);
+  return (
+    <p className={styles.shout} data-count={done && shown >= count ? "done" : "up"} aria-hidden="true">
+      +{shown}
+    </p>
+  );
+}
+
 /** Big pop-up word for the moments that deserve one. */
 function shoutFor(event: GameEvent | undefined): string | null {
   switch (event?.type) {
-    case "draw":
-      return event.count > 1 ? `+${event.count}` : null;
     case "uno":
       return "UNO!";
     case "caught":
@@ -252,6 +267,8 @@ export function UnoTable({
   /** Cards already on the pile here while the server still checks the move. */
   const [sent, setSent] = useState<{ cards: number[]; color: Color; at: number } | null>(null);
   const waiting = sent !== null && sent.at === live.eventCount;
+  /** Shown as done right away, while the server still hears about it. */
+  const [calling, setCalling] = useState<"uno" | "catch" | null>(null);
   const view: View = waiting
     ? {
         ...live,
@@ -291,14 +308,21 @@ export function UnoTable({
 
   const lastEvent = view.log[view.log.length - 1];
   const shout = shoutFor(lastEvent);
-  // Changes with every move, so the same word can pop twice in a row.
-  const moment = `${live.deckCount}-${live.discard.length}-${JSON.stringify(lastEvent)}`;
+  /** The penalty being drawn now, or the one that was just finished. */
+  let drawn = live.paid > 0 ? live.paid : null;
+  // The result of a minigame already says what its loser drew.
+  if (!drawn && lastEvent?.type === "draw" && lastEvent.count > 1 && !["duelEnd", "bets"].includes(view.log.at(-2)?.type ?? "")) {
+    drawn = lastEvent.count;
+  }
+  // The number of the event on screen. A penalty gets its event with the last card, so it has the same number throughout.
+  const moment = live.paid > 0 ? live.eventCount : live.eventCount - 1;
+  const shaking = shout !== null || drawn !== null;
 
   useEffect(() => {
-    if (shout && !reducedMotion) {
+    if (shaking && !reducedMotion) {
       animate(table.current, { x: [0, -9, 8, -5, 3, 0] }, { duration: 0.35 });
     }
-  }, [moment, shout, reducedMotion, animate, table]);
+  }, [moment, shaking, reducedMotion, animate, table]);
 
   const myTurn = !over && !waiting && !duel && !ending && view.turn === view.seat;
   const myMove = duel !== null && !duel.intro && view.turn === view.seat;
@@ -433,10 +457,13 @@ export function UnoTable({
   if (waiting) landed = sent.cards.length;
   else if (lastPlay?.type === "play") landed = lastPlay.cards.length + (dump?.type === "dump" ? dump.count : 0);
   const pile = view.discard.slice(-Math.max(PILE_SIZE, landed + 1));
+  // These can change whole hands, so wait for the server before offering UNO.
+  const movesHands = waiting && ["shuffle", "swap", ...(view.rules.sevenZero ? ["7", "0"] : [])].includes(cardOf(sent.cards[0]).value);
+  const leftOne = waiting && !movesHands && view.hand.length === 1 && view.called !== view.seat;
   const canCall =
-    !over && !view.rules.automatic && (view.exposed === view.seat ||
+    !over && !view.rules.automatic && calling !== "uno" && (view.exposed === view.seat || leftOne ||
       (myTurn && view.called !== view.seat && canReachOne(view, view.hand)));
-  const canCatch = !over && view.exposed !== null && view.exposed !== view.seat;
+  const canCatch = !over && calling !== "catch" && view.exposed !== null && view.exposed !== view.seat;
 
   const canDraw = myTurn && view.drawn === null && !spinning && choosing.length === 0;
   let deckHint: string | null = null;
@@ -450,7 +477,15 @@ export function UnoTable({
   let pileHint: string | null = null;
   if (canCatch) pileHint = `Catch ${players[view.exposed!].name}!`;
   else if (canCall) pileHint = "UNO!";
-  const calledUno = !over && view.called === view.seat;
+  const calledUno = !over && (view.called === view.seat || calling === "uno");
+
+  async function callOrCatch() {
+    const type = canCatch ? "catch" : "uno";
+    playCues([type === "uno" ? "uno" : "tap"]);
+    setCalling(type);
+    await onAction({ type });
+    setCalling(null);
+  }
 
   const swapOrChallenge = choosing.length > 0 && isGameCard(cardOf(choosing[0]).value) ? "Challenge" : "Swap hands with";
 
@@ -514,7 +549,7 @@ export function UnoTable({
               onAction={onAction}
             >
               {pileHint && (
-                <button type="button" className={styles.btn} data-tone="orange" disabled={busy} onClick={() => onAction({ type: canCatch ? "catch" : "uno" })}>
+                <button type="button" className={styles.btn} data-tone="orange" onClick={callOrCatch}>
                   {pileHint}
                 </button>
               )}
@@ -551,8 +586,8 @@ export function UnoTable({
                 type="button"
                 className={styles.pile}
                 aria-label={`${pileHint ? `${pileHint} ` : ""}Top card: ${cardName(top)}${cardOf(top).color ? "" : `, ${COLOR_NAMES[view.color]}`}`}
-                disabled={busy || !pileHint}
-                onClick={() => onAction({ type: canCatch ? "catch" : "uno" })}
+                disabled={!pileHint}
+                onClick={callOrCatch}
               >
                 {pile.map((card, i) => (
                   <motion.span
@@ -571,7 +606,9 @@ export function UnoTable({
                 )}
               </button>
               {/* Waits for the last card, so it never hides the others landing. */}
-              {shout && (
+              {drawn !== null ? (
+                <DrawCount key={moment} count={drawn} done={live.paid === 0} />
+              ) : shout && (
                 <p key={moment} className={styles.shout} style={{ animationDelay: `${(landed - 1) * LANDING_GAP}s` }} aria-hidden="true">
                   {shout}
                 </p>

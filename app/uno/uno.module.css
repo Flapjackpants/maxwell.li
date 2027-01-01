@@ -986,6 +986,15 @@
   animation: shout 1.1s ease-out both;
 }
 
+/* A penalty counts up in place. It pops in once, and leaves after its last card. */
+.shout[data-count="up"] {
+  animation: pop 320ms ease-out both;
+}
+
+.shout[data-count="done"] {
+  animation: shoutOut 700ms 250ms ease-in both;
+}
+
 /*
  * Cards overlap once the row is full and wrap before a card's exposed strip
  * gets narrower than a 44px tap target.
@@ -1601,6 +1610,10 @@
   18% { opacity: 1; transform: scale(0.9) rotate(4deg); }
   30%, 65% { opacity: 1; transform: scale(1) rotate(-3deg); }
   100% { opacity: 0; transform: translateY(-2rem) scale(1.05) rotate(-3deg); }
+}
+
+@keyframes shoutOut {
+  to { opacity: 0; transform: translateY(-2rem); }
 }
 
 @keyframes toast {

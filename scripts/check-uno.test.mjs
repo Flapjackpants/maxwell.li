@@ -1261,7 +1261,7 @@ test("sounds for calling UNO early, winning, losing and a rematch", () => {
     act();
     return cuesFor(prev, viewFor(game, seat));
   };
-  assert.deepEqual(hear(0, () => applyAction(game, 0, { type: "uno" })), ["uno"]);
+  assert.deepEqual(hear(0, () => applyAction(game, 0, { type: "uno" })), [], "the caller heard it on tap");
   assert.deepEqual(hear(1, () => play(game, 0, 0)), ["slap", "uno", "turn"]);
   game.turn = 0;
   const before = [0, 1, -1].map((seat) => viewFor(structuredClone(game), seat));
