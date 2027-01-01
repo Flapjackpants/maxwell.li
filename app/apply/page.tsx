@@ -15,7 +15,21 @@ export const metadata: Metadata = {
   description: "Live internship application stats",
 };
 
+type Snapshot = ApplicationStats & { asOf: string }; // "YYYY-MM-DD"
 type Result = { stats: ApplicationStats } | { error: "google" | "other" };
+
+// shortcut: numbers pasted into an env var, never committed because the repo is
+// public; delete this fallback once the live Google connection works.
+function readSnapshot(): Snapshot | null {
+  const raw = process.env.APPLICATIONS_SNAPSHOT?.trim();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Snapshot;
+  } catch (err) {
+    console.error("[apply] APPLICATIONS_SNAPSHOT is not valid JSON:", err);
+    return null;
+  }
+}
 
 async function loadStats(userId: number): Promise<Result> {
   try {
@@ -35,6 +49,7 @@ export default async function ApplyPage() {
   if (!session) redirect("/api/auth/discord?returnTo=%2Fapply");
 
   const result = await loadStats(session.userId);
+  const snapshot = "error" in result ? readSnapshot() : null;
 
   return (
     <main>
@@ -42,11 +57,20 @@ export default async function ApplyPage() {
         <p className="eyebrow">TRACKER // INTERNSHIPS</p>
         <h1 className="page-head__title">Applications</h1>
         <p className="page-head__lede">
-          Summer &apos;27 and Muse, read from the Employment sheet on every load.
+          Summer &apos;27 and Muse, from the Employment sheet.
+        </p>
+        <p className="yt-badge">
+          {"stats" in result
+            ? "Live"
+            : snapshot
+              ? `Snapshot from ${formatDate(snapshot.asOf)} · not live`
+              : "Not connected"}
         </p>
       </header>
       {"stats" in result ? (
         <Stats stats={result.stats} />
+      ) : snapshot ? (
+        <Stats stats={snapshot} />
       ) : (
         <p className="dash-banner dash-banner--err" role="alert">
           {result.error === "google" ? (
