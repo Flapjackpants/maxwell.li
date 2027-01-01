@@ -10,15 +10,17 @@ import {
   COLORS,
   needsColor,
   setMates,
-  swapTargets,
+  targetsFor,
   type Action,
   type Color,
   type GameEvent,
   type View,
 } from "@/lib/uno/engine";
+import { isGameCard } from "@/lib/uno/minigames";
 import { cardCues, cuesFor } from "@/lib/uno/cues";
 import { useMediaQuery } from "@/app/components/ScrollScene";
-import { CARD_HELP, CardBack, CardFace, cardName, COLOR_NAMES } from "./CardFace";
+import { CARD_HELP, CardBack, CardFace, cardName, COLOR_NAMES, GAME_NAMES } from "./CardFace";
+import { Minigame, MinigameResult } from "./Minigame";
 import { playCues, setScene } from "./sound";
 import styles from "./uno.module.css";
 
@@ -39,6 +41,10 @@ const LANDING_GAP = 0.16;
 const LONG_PRESS_MS = 400;
 /** The turn timer ticks out loud from here on. */
 const URGENT_SECONDS = 5;
+/** Minigame moves have only five seconds to begin with. */
+const URGENT_MOVE_SECONDS = 2;
+/** How long the final board of a minigame stays up. */
+const RESULT_MS = 4000;
 const SPRING = { type: "spring", stiffness: 420, damping: 26 } as const;
 
 const VALUES = [...new Set(CARDS.map((card) => card.value))];
@@ -92,6 +98,25 @@ function useFlights(table: React.RefObject<HTMLDivElement | null>, view: View, s
   }, [table, view, skip]);
 
   return air;
+}
+
+/** The events that ended the latest minigame, until they are dismissed or time runs out. */
+function useMinigameEnd({ log, eventCount }: View): [GameEvent[] | null, () => void] {
+  const [seen, setSeen] = useState(eventCount);
+  const [ending, setEnding] = useState<GameEvent[] | null>(null);
+  if (seen !== eventCount) {
+    setSeen(eventCount);
+    const fresh = eventCount > seen ? log.slice(seen - eventCount) : [];
+    const at = fresh.findLastIndex((event) => event.type === "duelEnd");
+    if (at !== -1) setEnding(fresh.slice(at));
+    else if (eventCount < seen) setEnding(null);
+  }
+  useEffect(() => {
+    if (!ending) return;
+    const timer = setTimeout(() => setEnding(null), RESULT_MS);
+    return () => clearTimeout(timer);
+  }, [ending]);
+  return [ending, () => setEnding(null)];
 }
 
 /** Plays the sounds of a round, and its music until it ends. */
@@ -198,6 +223,7 @@ export function UnoTable({
   view: live,
   players,
   turnSecondsLeft = null,
+  reserveSecondsLeft = null,
   busy,
   error,
   onAction,
@@ -207,6 +233,8 @@ export function UnoTable({
   view: View;
   players: TablePlayer[];
   turnSecondsLeft?: number | null;
+  /** What is left of the reserve in a minigame. */
+  reserveSecondsLeft?: number | null;
   busy: boolean;
   error: string | null;
   onAction: (action: Action) => void | Promise<void>;
@@ -238,11 +266,16 @@ export function UnoTable({
   const { peek, peekProps } = usePeek();
   const wide = useMediaQuery("(min-width: 900px)");
   const over = view.winner !== null;
+  const duel = over ? null : view.duel;
+  const [minigameEnd, closeMinigameEnd] = useMinigameEnd(live);
+  const ending = over || duel ? null : minigameEnd;
+
+  const inMinigame = duel !== null;
 
   // The page may still be scrolled down from the lobby or a long hand.
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [over]);
+  }, [over, inMinigame]);
 
   useEffect(() => {
     onTint(view.color);
@@ -267,8 +300,10 @@ export function UnoTable({
     }
   }, [moment, shout, reducedMotion, animate, table]);
 
-  const myTurn = !over && !waiting && view.turn === view.seat;
-  useSounds(live, myTurn && turnSecondsLeft !== null && turnSecondsLeft <= URGENT_SECONDS ? turnSecondsLeft : null);
+  const myTurn = !over && !waiting && !duel && !ending && view.turn === view.seat;
+  const myMove = duel !== null && !duel.intro && view.turn === view.seat;
+  const urgentFrom = myMove ? URGENT_MOVE_SECONDS : URGENT_SECONDS;
+  useSounds(live, (myTurn || myMove) && turnSecondsLeft !== null && turnSecondsLeft <= urgentFrom ? turnSecondsLeft : null);
   const playable = (card: number) => myTurn && canPlay(view, card);
   // Picks from before the table changed no longer count.
   const choosing =
@@ -276,7 +311,7 @@ export function UnoTable({
   const building = choosing.length > 0 && !ready;
   const spinning = myTurn && view.roulette === "choose";
   const askColor = choosing.length > 0 && needsColor(choosing[0]) && pickedColor === null;
-  const targets = choosing.length > 0 ? swapTargets(view, choosing[0], choosing.length) : [];
+  const targets = choosing.length > 0 ? targetsFor(view, choosing[0], choosing.length) : [];
   const asking = choosing.length > 0 || spinning;
   const canJoin = (card: number) =>
     building && (choosing.includes(card) || setMates(view.rules, view.hand, choosing[0]).includes(card));
@@ -307,7 +342,7 @@ export function UnoTable({
 
   /** Plays the cards, or asks for the color or player they still need. */
   function play(cards: number[]) {
-    if (needsColor(cards[0]) || swapTargets(view, cards[0], cards.length).length > 1) {
+    if (needsColor(cards[0]) || targetsFor(view, cards[0], cards.length).length > 1) {
       playCues(["tap"]);
       setPicks(cards);
       setReady(true);
@@ -361,6 +396,16 @@ export function UnoTable({
         return `${who} dropped ${event.count} more`;
       case "roulette":
         return `${who} chose ${COLOR_NAMES[event.color]} and draws until it shows up`;
+      case "duel":
+        return `${who} challenged ${event.target === view.seat ? "you" : nameOf(event.target)} to ${GAME_NAMES[event.kind]}`;
+      case "duelEnd":
+        return event.winner === null
+          ? `${GAME_NAMES[event.duel.kind]} ended in a tie`
+          : `${nameOf(event.winner)} won ${GAME_NAMES[event.duel.kind]}`;
+      case "bets":
+        return event.changes
+          .map(({ seat, change }) => `${nameOf(seat)} ${change < 0 ? `got rid of ${-change}` : `drew ${change}`} on a bet`)
+          .join(", ");
       case "left":
         return `${who} left`;
     }
@@ -369,6 +414,8 @@ export function UnoTable({
   const canAnswer = view.hand.some((card) => canPlay(view, card));
   let status = `${nameOf(view.turn)}’s turn`;
   if (view.winner !== null) status = view.winner === view.seat ? "You win!" : `${nameOf(view.winner)} wins!`;
+  else if (duel?.intro) status = `${GAME_NAMES[duel.kind]}: ${nameOf(duel.seats[1])} against ${nameOf(duel.seats[0])}`;
+  else if (myMove) status = `Your move in ${GAME_NAMES[duel.kind]}`;
   else if (spinning) status = "Pick a color to draw for";
   else if (myTurn && view.roulette) status = `Draw until you get ${COLOR_NAMES[view.color]}`;
   else if (myTurn && view.pending > 0) status = canAnswer ? `Answer it, or draw ${view.pending}` : `Draw ${view.pending}`;
@@ -405,6 +452,8 @@ export function UnoTable({
   else if (canCall) pileHint = "UNO!";
   const calledUno = !over && view.called === view.seat;
 
+  const swapOrChallenge = choosing.length > 0 && isGameCard(cardOf(choosing[0]).value) ? "Challenge" : "Swap hands with";
+
   const cancel = <button type="button" className={styles.btn} onClick={() => setPicks([])}>Cancel</button>;
 
   function nameTag(seat: number, count: number, showWins: boolean) {
@@ -413,7 +462,7 @@ export function UnoTable({
     return (
       <span className={styles.who} data-turn={active}>
         <strong>{seat === view.seat ? "You" : name}</strong>
-        {active && turnSecondsLeft !== null && (
+        {active && !duel && turnSecondsLeft !== null && (
           <span className={styles.timer} data-hot={turnSecondsLeft <= 10} role="timer">{turnSecondsLeft}s</span>
         )}
         <small>
@@ -454,59 +503,81 @@ export function UnoTable({
             })}
           </ul>
 
-          <div className={styles.center}>
-            <button
-              type="button"
-              data-deck
-              className={styles.deck}
-              aria-label={`${deckHint ?? "Draw"} from the deck, ${view.deckCount} cards left`}
-              disabled={busy || !canDraw}
-              onClick={() => onAction({ type: "draw" })}
+          {duel && (
+            <Minigame
+              view={view}
+              duel={duel}
+              nameOf={nameOf}
+              secondsLeft={turnSecondsLeft}
+              reserveSecondsLeft={reserveSecondsLeft}
+              busy={busy}
+              onAction={onAction}
             >
-              <CardBack />
-              <span className={styles.count} aria-hidden="true">{view.deckCount}</span>
-              {deckBubble && <span className={styles.bubble} data-hot={view.pending > 0 || view.roulette !== null}>{deckBubble}</span>}
-            </button>
-            {opponents.length > 1 && (
-              <span
-                key={view.direction}
-                className={styles.direction}
-                role="img"
-                aria-label={view.direction === 1 ? "Order: forward" : "Order: reversed"}
-              >
-                {view.direction === 1 ? "→" : "←"}
-              </span>
-            )}
-            <button
-              type="button"
-              className={styles.pile}
-              aria-label={`${pileHint ? `${pileHint} ` : ""}Top card: ${cardName(top)}${cardOf(top).color ? "" : `, ${COLOR_NAMES[view.color]}`}`}
-              disabled={busy || !pileHint}
-              onClick={() => onAction({ type: canCatch ? "catch" : "uno" })}
-            >
-              {pile.map((card, i) => (
-                <motion.span
-                  key={card}
-                  layoutId={`card-${card}`}
-                  layoutDependency={view.discard.length}
-                  initial={iPlayedTop ? false : { y: -220, scale: 1.5, rotate: -40, opacity: 0 }}
-                  animate={{ y: 0, scale: 1, rotate: ((card * 47) % 25) - 12, opacity: 1 }}
-                  transition={{ ...SPRING, delay: Math.max(0, i - (pile.length - landed)) * LANDING_GAP }}
-                >
-                  <CardFace card={card} paint={card === top ? view.color : null} />
-                </motion.span>
-              ))}
-              {(pileHint || calledUno) && (
-                <span className={styles.bubble} data-hot={pileHint !== null}>{pileHint ?? "UNO called"}</span>
+              {pileHint && (
+                <button type="button" className={styles.btn} data-tone="orange" disabled={busy} onClick={() => onAction({ type: canCatch ? "catch" : "uno" })}>
+                  {pileHint}
+                </button>
               )}
-            </button>
-            {/* Waits for the last card, so it never hides the others landing. */}
-            {shout && (
-              <p key={moment} className={styles.shout} style={{ animationDelay: `${(landed - 1) * LANDING_GAP}s` }} aria-hidden="true">
-                {shout}
-              </p>
-            )}
-          </div>
+            </Minigame>
+          )}
+          {ending && (
+            <MinigameResult events={ending} seat={view.seat} describe={describe} onClose={closeMinigameEnd} />
+          )}
+          {!duel && !ending && (
+            <div className={styles.center}>
+              <button
+                type="button"
+                data-deck
+                className={styles.deck}
+                aria-label={`${deckHint ?? "Draw"} from the deck, ${view.deckCount} cards left`}
+                disabled={busy || !canDraw}
+                onClick={() => onAction({ type: "draw" })}
+              >
+                <CardBack />
+                <span className={styles.count} aria-hidden="true">{view.deckCount}</span>
+                {deckBubble && <span className={styles.bubble} data-hot={view.pending > 0 || view.roulette !== null}>{deckBubble}</span>}
+              </button>
+              {opponents.length > 1 && (
+                <span
+                  key={view.direction}
+                  className={styles.direction}
+                  role="img"
+                  aria-label={view.direction === 1 ? "Order: forward" : "Order: reversed"}
+                >
+                  {view.direction === 1 ? "→" : "←"}
+                </span>
+              )}
+              <button
+                type="button"
+                className={styles.pile}
+                aria-label={`${pileHint ? `${pileHint} ` : ""}Top card: ${cardName(top)}${cardOf(top).color ? "" : `, ${COLOR_NAMES[view.color]}`}`}
+                disabled={busy || !pileHint}
+                onClick={() => onAction({ type: canCatch ? "catch" : "uno" })}
+              >
+                {pile.map((card, i) => (
+                  <motion.span
+                    key={card}
+                    layoutId={`card-${card}`}
+                    layoutDependency={view.discard.length}
+                    initial={iPlayedTop ? false : { y: -220, scale: 1.5, rotate: -40, opacity: 0 }}
+                    animate={{ y: 0, scale: 1, rotate: ((card * 47) % 25) - 12, opacity: 1 }}
+                    transition={{ ...SPRING, delay: Math.max(0, i - (pile.length - landed)) * LANDING_GAP }}
+                  >
+                    <CardFace card={card} paint={card === top ? view.color : null} />
+                  </motion.span>
+                ))}
+                {(pileHint || calledUno) && (
+                  <span className={styles.bubble} data-hot={pileHint !== null}>{pileHint ?? "UNO called"}</span>
+                )}
+              </button>
+              {/* Waits for the last card, so it never hides the others landing. */}
+              {shout && (
+                <p key={moment} className={styles.shout} style={{ animationDelay: `${(landed - 1) * LANDING_GAP}s` }} aria-hidden="true">
+                  {shout}
+                </p>
+              )}
+            </div>
+          )}
 
           {over ? (
             <section className={`${styles.panel} ${styles.result}`}>
@@ -582,10 +653,10 @@ export function UnoTable({
                   <div
                     role="group"
                     className={askColor || spinning ? styles.picker : undefined}
-                    aria-label={askColor || spinning ? "Pick a color" : "Swap hands with"}
+                    aria-label={askColor || spinning ? "Pick a color" : swapOrChallenge}
                   >
                     <div className={styles.barHead}>
-                      <p>{askColor || spinning ? "Pick a color" : "Swap hands with"}</p>
+                      <p>{askColor || spinning ? "Pick a color" : swapOrChallenge}</p>
                       {!spinning && cancel}
                     </div>
                     {askColor || spinning ? (

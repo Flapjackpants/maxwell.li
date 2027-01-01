@@ -1165,6 +1165,273 @@
 }
 
 /* Small phones: keep the whole hand above the action bar. */
+/* ─── Minigames ─────────────────────────────────────────────────────────── */
+.duel {
+  width: min(28rem, 100%);
+  align-self: center;
+  gap: var(--s-3);
+  text-align: center;
+}
+
+.duelHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.duelHead [data-hot="true"] {
+  color: #ffb3a8;
+}
+
+.versus {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+
+.versus > span {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-2);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.versus > [data-turn="true"] {
+  background: var(--panel-deep);
+  box-shadow: 0 0 0 3px var(--gold);
+}
+
+.versus .piece,
+.rps .piece {
+  width: 1.3rem;
+  flex: none;
+}
+
+.stake {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.stake input {
+  width: 100%;
+  height: 2.75rem;
+  accent-color: var(--gold);
+}
+
+/* One side is a solid disc and the other a ring, so color is never the only difference. */
+.piece {
+  display: grid;
+  width: 80%;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  background: #ff6b6b;
+}
+
+.piece[data-side="1"] {
+  background: radial-gradient(circle, var(--ink) 32%, var(--gold) 36%);
+}
+
+.piece svg {
+  width: 75%;
+  height: 75%;
+  color: var(--ink);
+}
+
+.piece[data-side="1"] svg {
+  color: #fff;
+}
+
+.board {
+  display: grid;
+  width: 100%;
+  max-width: 22rem;
+  margin-inline: auto;
+  gap: 2px;
+  touch-action: manipulation;
+}
+
+.board[data-kind="connect4"] { grid-template-columns: repeat(7, 1fr); }
+.board[data-kind="gomoku"] { grid-template-columns: repeat(9, 1fr); }
+.board[data-kind="checkers"] { grid-template-columns: repeat(6, 1fr); }
+.board[data-kind="ultimate"] { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.board[data-kind="dots"] { grid-template-columns: 1.5rem repeat(3, 1fr 1.5rem); gap: 0; }
+
+.cell,
+.column,
+.edge {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cell[aria-disabled="true"],
+.column[aria-disabled="true"],
+.edge[aria-disabled="true"] {
+  cursor: default;
+}
+
+.cell,
+.hole {
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 3px;
+  background: var(--panel-deep);
+}
+
+.column {
+  display: grid;
+  gap: 2px;
+}
+
+.hole {
+  border-radius: 50%;
+}
+
+.board [data-last="true"] {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+
+.board [data-won="true"] {
+  background: #fff;
+}
+
+.board[data-kind="checkers"] .cell { background: #6d7d83; }
+.board[data-kind="checkers"] .cell[data-dark] { background: var(--panel-deep); }
+.board[data-kind="checkers"] .cell[aria-disabled="false"] { box-shadow: inset 0 0 0 3px var(--gold); }
+.board[data-kind="checkers"] .cell[aria-pressed="true"] { background: #7a5d14; }
+
+.small {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 5px;
+  background: #52666d;
+}
+
+.small[data-open="true"] {
+  background: var(--gold);
+}
+
+.small[data-owner="tie"] {
+  opacity: 0.45;
+}
+
+.taken {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: rgb(16 24 30 / 0.75);
+}
+
+.small[data-won="true"] .taken {
+  background: #fff;
+}
+
+.dot {
+  width: 0.6rem;
+  aspect-ratio: 1;
+  place-self: center;
+  border-radius: 50%;
+  background: var(--cream);
+}
+
+.box {
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+}
+
+.box .piece {
+  width: 55%;
+}
+
+/* A thin line in the middle of a strip that is wide enough to tap. */
+.edge {
+  --line: #52666d;
+  min-height: 1.5rem;
+  background: linear-gradient(var(--line), var(--line)) center / 100% 0.35rem no-repeat;
+}
+
+.edge[data-upright="true"] {
+  background-size: 0.35rem 100%;
+}
+
+.edge[data-side="0"] { --line: #ff6b6b; }
+.edge[data-side="1"] { --line: var(--gold); }
+.board .edge[data-last="true"] { --line: #fff; box-shadow: none; }
+
+.rps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.rps .score {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-3);
+}
+
+.rps ol {
+  display: flex;
+  min-height: 4.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+  list-style: none;
+}
+
+.rps li {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.rps li span {
+  display: grid;
+  padding: 0.25rem;
+  border-radius: 0.4rem;
+  background: var(--panel-deep);
+}
+
+.rps li [data-won="true"] {
+  background: var(--card-green);
+}
+
+.picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+
+.picks .btn {
+  flex-direction: column;
+  gap: var(--s-1);
+  padding-inline: 2px;
+  font-size: 1.2rem;
+}
+
+@media (hover: hover) {
+  .cell[aria-disabled="false"]:hover,
+  .column[aria-disabled="false"]:hover .hole:empty { background: #43565d; }
+  .edge[aria-disabled="false"]:hover { --line: var(--cream); }
+}
+
 @media (max-width: 899px) and (max-height: 700px) {
   .shell {
     --card-w: 4rem;

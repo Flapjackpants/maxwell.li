@@ -8,12 +8,17 @@ import {
   CARDS,
   cardsInPlay,
   DEFAULT_RULES,
+  endDuel,
+  endIntro,
+  maxBet,
   newGame,
+  owesAnswer,
   removePlayer,
   turnActions,
   viewFor,
 } from "../lib/uno/engine.ts";
-import { botAction, chooseAction, quickAction } from "../lib/uno/bot.ts";
+import { GAME_CARDS, newBoard, playMove } from "../lib/uno/minigames.ts";
+import { botAction, chooseAction, chooseMove, introAction, quickAction } from "../lib/uno/bot.ts";
 import { cardCues, cuesFor } from "../lib/uno/cues.ts";
 import { clampChange, pairPoints } from "../lib/uno/elo.ts";
 import { checkPassword, hashPassword } from "../lib/uno/password.ts";
@@ -522,6 +527,7 @@ test("the discard pile is reshuffled when the deck runs out", () => {
 });
 
 test("random games finish and never lose or copy a card", () => {
+  let duels = 0;
   for (let seed = 1; seed <= 300; seed += 1) {
     const rng = seeded(seed);
     const players = seed % 20 === 0 ? 32 : 2 + (seed % 5);
@@ -532,6 +538,16 @@ test("random games finish and never lose or copy a card", () => {
     for (let turn = 0; game.winner === null; turn += 1) {
       assert.ok(turn < 20_000, `seed ${seed} did not finish`);
       if (turn === 10 && players > 3) removePlayer(game, seed % players, rng);
+      if (game.duel?.intro) {
+        duels += 1;
+        game.hands.forEach((hand, seat) => {
+          if (!game.duel?.intro || !owesAnswer(game.duel, seat, hand.length)) return;
+          const answer = introAction(viewFor(game, seat), rng);
+          if (answer.type === "bet") answer.count = 1 + Math.floor(rng() * maxBet(hand.length));
+          assert.equal(applyAction(game, seat, answer, rng), null);
+        });
+        assert.equal(game.duel.intro, false);
+      }
       const actions = turnActions(viewFor(game, game.turn));
       // Purely random players hoard cards for ages, so every other move is a sensible one.
       const action = rng() < 0.5 ? quickAction(game, rng) : actions[Math.floor(rng() * actions.length)];
@@ -542,6 +558,7 @@ test("random games finish and never lose or copy a card", () => {
       assert.equal(new Set(cards).size, total);
     }
   }
+  assert.ok(duels > 100);
 });
 
 test("a view never holds other hands, the deck, or another player's drawn card", () => {
@@ -574,6 +591,7 @@ test("bots of every rating make legal moves, and a high rating beats a low one",
   for (let i = 0; i < 40; i += 1) {
     const game = newGame(2, i % 2 ? ALL_RULES : DEFAULT_RULES, rng);
     while (game.winner === null) {
+      endIntro(game);
       const elo = game.turn === 0 ? 1600 : 200;
       assert.equal(applyAction(game, game.turn, botAction(viewFor(game, game.turn), elo, rng), rng), null);
     }
@@ -589,6 +607,7 @@ test("the bot clearly beats a random player", () => {
   for (let i = 0; i < games; i += 1) {
     const game = newGame(2, i % 2 ? ALL_RULES : DEFAULT_RULES, rng);
     while (game.winner === null) {
+      endIntro(game);
       const view = viewFor(game, game.turn);
       const actions = turnActions(view);
       const action =
@@ -601,6 +620,207 @@ test("the bot clearly beats a random player", () => {
     if (game.winner === 0) wins += 1;
   }
   assert.ok(wins / games >= 0.65, `bot won ${wins} of ${games}`);
+});
+
+// ─── Minigames ───────────────────────────────────────────────────────────────
+
+const GAMES_ON = Object.fromEntries(GAME_CARDS.map((card) => [card, true]));
+const filler = (count, color = "blue") =>
+  Array.from({ length: count }, (_, i) => `${color} ${(i % 9) + 1}`);
+
+/** Seat 0 challenges seat 1. With more hands, the other seats can bet. */
+function duel(kind, hands, { rules = {}, ...extra } = {}) {
+  const game = setup({
+    hands: hands.map((count, i) => [...(i === 0 ? [kind] : []), ...filler(count, ["blue", "green", "yellow", "red"][i])]),
+    rules: { ...GAMES_ON, ...rules },
+  });
+  assert.equal(play(game, 0, 0, { color: "red", target: hands.length > 2 ? 1 : undefined, ...extra }), null);
+  return game;
+}
+const move = (game, cell) => applyAction(game, game.turn, { type: "move", cell }, seeded(4));
+const ready = (game, seat, double = false) => applyAction(game, seat, { type: "ready", double });
+const bet = (game, seat, on, count = 0) => applyAction(game, seat, { type: "bet", on, count });
+/** Side 0, the challenged seat 1, wins with seven moves. */
+const CONNECT_WIN = [0, 0, 1, 1, 2, 2, 3];
+/** The challenged seat ties nothing and loses in six picks. */
+const RPS_LOSS = [0, 1, 0, 1, 0, 1];
+
+test("a game card starts a minigame, its loser draws, and play goes on after the challenger", () => {
+  const game = duel("connect4", [3, 3, 3]);
+  assert.equal(game.turn, 1);
+  assert.match(move(game, 0), /not started/);
+  assert.match(ready(game, 2), /not in this/);
+  assert.equal(ready(game, 0), null);
+  assert.match(ready(game, 0), /ready already/);
+  assert.equal(ready(game, 1), null);
+  assert.equal(game.duel.intro, true);
+  assert.equal(bet(game, 2, null), null);
+  assert.equal(game.duel.intro, false);
+  assert.match(applyAction(game, 0, { type: "move", cell: 0 }), /not your turn/);
+  assert.match(applyAction(game, 1, { type: "draw" }), /Finish the minigame/);
+  assert.match(move(game, 9), /cannot move/);
+  for (const cell of CONNECT_WIN) assert.equal(move(game, cell), null);
+  assert.equal(game.duel, null);
+  assert.deepEqual(sizes(game), [4, 3, 3], "the challenger draws half of 2");
+  assert.equal(game.turn, 1);
+  assert.match(move(game, 0), /over/);
+  const end = game.log.find((event) => event.type === "duelEnd");
+  assert.equal(end.winner, 1);
+  assert.equal(end.duel.board.line.length, 4);
+});
+
+test("the penalty doubles only when both agree, a tie costs nothing, and the last card wins at once", () => {
+  for (const [first, second, drawn] of [[true, true, 4], [true, false, 2], [false, true, 2]]) {
+    const game = duel("rps", [3, 3]);
+    ready(game, 0, first);
+    ready(game, 1, second);
+    for (const pick of RPS_LOSS) move(game, pick);
+    assert.deepEqual(sizes(game), [3, 3 + drawn]);
+  }
+  for (const [double, drawn] of [[false, 1], [true, 2]]) {
+    const game = duel("rps", [3, 3]);
+    ready(game, 0, double);
+    ready(game, 1, double);
+    for (const pick of [1, 0, 1, 0, 1, 0]) move(game, pick);
+    assert.deepEqual(sizes(game), [3 + drawn, 3], "the challenger pays half");
+  }
+  const tie = duel("connect4", [3, 3, 3]);
+  bet(tie, 2, 0, 1);
+  endDuel(tie, "tie", seeded(1));
+  assert.deepEqual(sizes(tie), [3, 3, 3]);
+  assert.equal(tie.turn, 1);
+
+  const last = setup({ hands: [["dots"], ["blue 1"]], rules: GAMES_ON });
+  play(last, 0, 0, { color: "red" });
+  assert.equal(last.winner, 0);
+  assert.equal(last.duel, null);
+  const open = setup({ hands: [["dots", "blue 1"], ["blue 2"], ["blue 3"]], rules: GAMES_ON });
+  assert.match(play(open, 0, 0, { color: "red" }), /player to challenge/);
+});
+
+test("bets go up to half a hand, pay that many cards, and cost half as much again", () => {
+  for (const [held, count, cost] of [[2, 1, 1], [3, 1, 1], [5, 2, 3], [10, 5, 7], [18, 9, 13]]) {
+    for (const right of [true, false]) {
+      const game = duel("rps", [3, 3, held]);
+      assert.match(bet(game, 2, 0, count + 1), /half/);
+      assert.match(bet(game, 2, 0, 0), /half/);
+      assert.match(bet(game, 2, 2, count), /one of the two/);
+      assert.match(bet(game, 0, 0, 1), /your own/);
+      assert.equal(bet(game, 2, right ? 0 : 1, count), null);
+      assert.match(bet(game, 2, 0, count), /bet already/);
+      ready(game, 0);
+      ready(game, 1);
+      assert.match(bet(game, 2, 0, count), /already started/);
+      for (const pick of RPS_LOSS) move(game, pick);
+      assert.deepEqual(sizes(game), [3, 5, right ? held - count : held + cost]);
+    }
+  }
+  const poor = duel("rps", [3, 3, 1]);
+  assert.match(bet(poor, 2, 0, 1), /half/);
+  ready(poor, 0);
+  ready(poor, 1);
+  assert.equal(poor.duel.intro, false, "nobody waits for a player who cannot bet");
+});
+
+test("cards from right bets go to those who bet wrong, and the rest under the deck", () => {
+  const settle = (rightCount, wrongCount) => {
+    const game = duel("rps", [3, 3, 10, 10]);
+    const before = [...game.hands[2]];
+    bet(game, 2, 0, rightCount);
+    bet(game, 3, 1, wrongCount);
+    endDuel(game, 1, seeded(3));
+    const lost = before.filter((card) => !game.hands[2].includes(card));
+    assert.equal(lost.length, rightCount);
+    return { game, lost };
+  };
+  const short = settle(2, 5);
+  assert.equal(short.game.hands[3].length, 17);
+  assert.ok(short.lost.every((card) => short.game.hands[3].includes(card)));
+  const over = settle(5, 1);
+  assert.equal(over.game.hands[3].length, 11);
+  assert.equal(over.lost.filter((card) => over.game.deck.slice(0, 4).includes(card)).length, 4);
+});
+
+test("a view hides open picks and bets until they count", () => {
+  const game = duel("rps", [3, 3, 4]);
+  bet(game, 2, 0, 2);
+  assert.deepEqual(viewFor(game, 0).duel.bets[2], { on: null, count: 0 });
+  assert.deepEqual(viewFor(game, -1).duel.bets[2], { on: null, count: 0 });
+  assert.deepEqual(viewFor(game, 2).duel.bets[2], { on: 0, count: 2 });
+  endIntro(game);
+  assert.deepEqual(viewFor(game, 0).duel.bets[2], { on: 0, count: 2 });
+  move(game, 2);
+  assert.equal(viewFor(game, 1).duel.board.secret, 2);
+  for (const seat of [-1, 0, 2]) assert.equal(viewFor(game, seat).duel.board.secret, null);
+  const { duel: seen, log } = viewFor(game, 0);
+  assert.deepEqual(seen.board, { ...newBoard("rps"), mover: 1, moves: 1 });
+  assert.ok(log.every((event) => event.type !== "move"));
+});
+
+test("a duelist who leaves ends the minigame for free, a bettor who leaves loses the bet", () => {
+  for (const [gone, next] of [[0, 1], [1, 2]]) {
+    const game = duel("connect4", [3, 3, 4, 4]);
+    bet(game, 2, 0, 2);
+    endIntro(game);
+    move(game, 3);
+    removePlayer(game, gone);
+    assert.equal(game.duel, null);
+    assert.equal(game.turn, next);
+    assert.deepEqual(sizes(game).slice(2), [4, 4]);
+  }
+  const game = duel("connect4", [3, 3, 4]);
+  ready(game, 0);
+  ready(game, 1);
+  removePlayer(game, 2);
+  assert.equal(game.duel.intro, false);
+  removePlayer(game, 0);
+  assert.equal(game.winner, 1);
+  assert.equal(game.duel, null);
+});
+
+test("automatic draws wait for the minigame, and UNO can still be caught before its first move", () => {
+  const auto = duel("connect4", [3, 1], { rules: { automatic: true } });
+  assert.equal(auto.turn, 1);
+  assert.deepEqual(sizes(auto), [3, 1]);
+
+  const game = duel("connect4", [1, 3]);
+  assert.equal(game.exposed, 0);
+  assert.equal(applyAction(game, 1, { type: "catch" }), null);
+  assert.deepEqual(sizes(game), [3, 3]);
+  const late = duel("connect4", [1, 3]);
+  endIntro(late);
+  move(late, 0);
+  assert.equal(late.exposed, null);
+});
+
+test("bots take a win, block a loss, and beat random play in every game of skill", () => {
+  const limits = { ms: 1000, playouts: 400, rng: seeded(6) };
+  const after = (kind, moves) => {
+    const board = newBoard(kind);
+    for (const cell of moves) playMove(kind, board, cell);
+    return board;
+  };
+  assert.equal(chooseMove({ kind: "connect4", board: after("connect4", [0, 6, 1, 6, 2, 5]) }, limits), 3);
+  assert.equal(chooseMove({ kind: "connect4", board: after("connect4", [0, 6, 1, 6, 2]) }, limits), 3);
+  assert.equal(chooseMove({ kind: "gomoku", board: after("gomoku", [0, 70, 1, 72, 2, 74, 3]) }, limits), 4);
+  for (const kind of GAME_CARDS) {
+    if (kind === "rps") continue;
+    let points = 0;
+    for (let round = 0; round < 10; round += 1) {
+      const game = duel(kind, [3, 3]);
+      endIntro(game);
+      const bot = round % 2;
+      let end;
+      while (!end) {
+        const view = viewFor(game, game.turn);
+        const action = game.turn === bot ? chooseAction(view, limits) : quickAction(game, limits.rng);
+        assert.equal(applyAction(game, game.turn, action, limits.rng), null);
+        end = game.log.find((event) => event.type === "duelEnd");
+      }
+      points += end.winner === null ? 0.5 : Number(end.winner === bot);
+    }
+    assert.ok(points >= 8, `${kind}: ${points} of 10`);
+  }
 });
 
 test("the bot takes a winning card", () => {
@@ -1062,4 +1282,98 @@ test("sets sound card by card, and long runs and long gaps are cut short", () =>
   assert.equal(cuesFor(prev, viewFor(game, 0)).length, 12);
   for (let i = 0; i < 20; i += 1) game.log.push({ type: "pass", seat: 1 });
   assert.equal(cuesFor(prev, viewFor(game, 0)).length, 6);
+});
+
+// ─── Minigames in rooms ──────────────────────────────────────────────────────
+
+/** A running lobby where a person is about to play a game card against the next one. */
+function openDuel(network, tokens, now, { kind = "connect4", bots = 0 } = {}) {
+  const code = openRoom(network, tokens, now, { start: false });
+  actInRoom(code, network, tokens[0], { type: "rules", rules: { ...DEFAULT_RULES, ...GAMES_ON } }, now);
+  actInRoom(code, network, tokens[0], { type: "start" }, now);
+  const room = globalThis.unoStore.rooms.get(code);
+  for (let i = 0; i < bots; i += 1) room.players[room.players.length - 1 - i].botElo = 1000;
+  Object.assign(room.game, duel(kind, tokens.map(() => 6)));
+  room.movedAt = now;
+  room.reserves = [15_000, 15_000];
+  return { code, room, act: (token, action, at) => actInRoom(code, network, token, action, at), see: (token, at) => getRoom(code, network, token, at) };
+}
+
+test("the intro ends after ten seconds or with the last answer, and then each move has five plus a reserve", () => {
+  const now = Date.now();
+  const { room, act, see } = openDuel("duel-net", ["da", "db", "dc"], now);
+  assert.equal(room.turnTimer, false);
+  assert.equal(see("da", now).turnSecondsLeft, 10);
+  act("da", { type: "ready", double: false }, now + 1000);
+  assert.equal(see("db", now + 1000).turnSecondsLeft, 9, "an answer does not restart the clock");
+  assert.throws(() => act("db", { type: "move", cell: 0 }, now + 2000), /not started/);
+  let view = see("db", now + 10_000);
+  assert.equal(view.game.duel.intro, false);
+  assert.deepEqual([view.turnSecondsLeft, view.reserveSecondsLeft], [5, 15]);
+
+  let at = now + 10_000;
+  view = see("db", at + 9000);
+  assert.deepEqual([view.turnSecondsLeft, view.reserveSecondsLeft], [0, 11]);
+  at += 9000;
+  act("db", { type: "move", cell: 0 }, at);
+  assert.deepEqual(room.reserves, [11_000, 15_000]);
+  act("da", { type: "move", cell: 0 }, at + 4000);
+  assert.deepEqual(room.reserves, [11_000, 15_000]);
+  at += 4000;
+  // Everyone stays present, but seat 1 does not move.
+  const since = view.version;
+  for (const token of ["da", "db", "dc"]) see(token, at + 15_500);
+  assert.equal(room.game.duel.board.moves, 2);
+  see("db", at + 16_000);
+  assert.equal(room.game.duel.board.moves, 3);
+  assert.deepEqual(room.reserves, [0, 15_000]);
+  assert.ok(see("da", at + 16_000).version > since);
+});
+
+test("a minigame starts as soon as everyone answered, and a duelist can leave it", () => {
+  const now = Date.now();
+  const { room, act } = openDuel("duel-net-2", ["ea", "eb", "ec"], now);
+  act("ea", { type: "ready", double: true }, now + 1000);
+  act("eb", { type: "ready", double: true }, now + 2000);
+  const view = act("ec", { type: "bet", on: 0, count: 3 }, now + 3000);
+  assert.equal(view.game.duel.intro, false);
+  assert.equal(view.turnSecondsLeft, 5);
+  act("eb", { type: "leave" }, now + 4000);
+  assert.equal(room.game.duel, null);
+  assert.equal(room.game.turn, 2);
+});
+
+test("bots answer, wait for the person they face, and every move of theirs is news", () => {
+  const now = Date.now();
+  const { room, act, see } = openDuel("duel-net-3", ["fa", "fb", "fc"], now, { bots: 2 });
+  see("fa", now + 50);
+  assert.ok(room.game.duel.bets[2]);
+  assert.equal(room.game.duel.double[0], null);
+  act("fa", { type: "ready", double: false }, now + 1000);
+  assert.equal(room.game.duel.intro, false);
+  const { version } = see("fa", now + 1000);
+  const moved = see("fa", now + 1800);
+  assert.equal(moved.game.duel.board.moves, 1);
+  assert.ok(moved.version > version);
+});
+
+test("queue games never hold game cards", () => {
+  const view = joinQueue({ size: 2, ruleset: "party", token: "qg", member: account("qg") }, Date.now());
+  assert.ok(GAME_CARDS.every((card) => view.rules[card] === false));
+  assert.equal(view.rules.wildTen, true);
+});
+
+test("sounds of a minigame: its start, the rival's moves and its end", () => {
+  const game = duel("rps", [3, 3]);
+  const before = { ...viewFor(game, 1), duel: null, eventCount: 1 };
+  assert.ok(cuesFor(before, viewFor(game, 1)).includes("duel"));
+  endIntro(game);
+  const views = [viewFor(game, 0)];
+  for (const pick of RPS_LOSS) {
+    move(game, pick);
+    views.push(viewFor(game, 0));
+  }
+  assert.deepEqual(cuesFor(views[0], views[1]), ["tap"]);
+  assert.deepEqual(cuesFor(views[1], views[2]), []);
+  assert.deepEqual(cuesFor(views[5], views[6]), ["duelEnd", "draw", "draw"]);
 });

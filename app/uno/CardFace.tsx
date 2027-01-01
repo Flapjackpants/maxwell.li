@@ -1,5 +1,6 @@
-import { ArrowLeftRight, Ban, CircleOff, Dices, Handshake, Layers, Shuffle } from "lucide-react";
+import { ArrowLeftRight, Ban, CircleDot, CircleOff, Crown, Dices, Ellipsis, Grid3x3, Handshake, Layers, Scissors, Shuffle, SquareDashed } from "lucide-react";
 import { cardOf, type Color, type Value } from "@/lib/uno/engine";
+import type { GameCard } from "@/lib/uno/minigames";
 import styles from "./uno.module.css";
 
 export const COLOR_NAMES: Record<Color, string> = {
@@ -7,6 +8,26 @@ export const COLOR_NAMES: Record<Color, string> = {
   yellow: "Yellow",
   green: "Green",
   blue: "Blue",
+};
+
+export const GAME_NAMES: Record<GameCard, string> = {
+  connect4: "Connect 4",
+  ultimate: "Ultimate Tic-Tac-Toe",
+  gomoku: "Five in a Row",
+  dots: "Dots and Boxes",
+  rps: "Rock Paper Scissors",
+  checkers: "Mini Checkers",
+};
+
+/** How to play each minigame. */
+export const GAME_HELP: Record<GameCard, string> = {
+  connect4: "Drop discs into columns. First to line up 4 in any direction wins.",
+  ultimate: "Win three small boards in a row. The cell you pick decides which board your opponent plays in next.",
+  gomoku: "Take turns placing stones. First to line up 5 in any direction wins.",
+  dots: "Draw one line at a time. Closing a box scores it and gives you another move. Most boxes wins.",
+  rps: "Rock beats scissors, scissors beats paper, paper beats rock. First to win 3 rounds.",
+  checkers:
+    "Move diagonally and jump to capture. You must capture when you can. Reach the far side for a king, which also moves backward. Take every piece or leave no moves to win. After 40 moves, more pieces wins.",
 };
 
 const VALUE_NAMES: Partial<Record<Value, string>> = {
@@ -22,6 +43,7 @@ const VALUE_NAMES: Partial<Record<Value, string>> = {
   wild6: "Wild +6",
   wild10: "Wild +10",
   roulette: "Color Roulette",
+  ...GAME_NAMES,
 };
 
 /** What the less familiar cards do. */
@@ -35,6 +57,12 @@ export const CARD_HELP: Partial<Record<Value, string>> = {
   skipAll: "Skips everyone else, so you take another turn.",
   discardAll: "Also drops every other card you hold of this color.",
   roulette: "The next player picks a color, then draws until that color shows up.",
+  ...Object.fromEntries(
+    Object.entries(GAME_HELP).map(([kind, help]) => [
+      kind,
+      `Pick the next color and challenge a player. The loser draws, and you would draw only half. ${help}`,
+    ]),
+  ),
 };
 
 export function cardName(card: number): string {
@@ -55,6 +83,12 @@ function Symbol({ value }: { value: Value }) {
   if (value === "skipAll") return <CircleOff />;
   if (value === "discardAll") return <Layers />;
   if (value === "roulette") return <Dices />;
+  if (value === "connect4") return <CircleDot />;
+  if (value === "ultimate") return <Grid3x3 />;
+  if (value === "gomoku") return <Ellipsis />;
+  if (value === "dots") return <SquareDashed />;
+  if (value === "rps") return <Scissors />;
+  if (value === "checkers") return <Crown />;
   if (value === "wild") return "★";
   return value;
 }

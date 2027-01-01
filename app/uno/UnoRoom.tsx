@@ -264,6 +264,7 @@ export function UnoRoom({
         view={room.game}
         players={room.players}
         turnSecondsLeft={room.turnSecondsLeft}
+        reserveSecondsLeft={room.reserveSecondsLeft}
         busy={busy}
         error={error}
         onAction={send}

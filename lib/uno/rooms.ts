@@ -1,16 +1,19 @@
 import { randomInt } from "node:crypto";
 import { isIPv6 } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { botAction } from "./bot.ts";
+import { botAction, introAction } from "./bot.ts";
 import { CAT_MODE_OFF, nextCatMode, type CatState } from "./cat-mode.ts";
 import { clampChange, pairPoints } from "./elo.ts";
 import {
   applyAction,
   COLORS,
   DEFAULT_RULES,
+  endIntro,
   MAX_PLAYERS,
   newGame,
+  owesAnswer,
   removePlayer,
+  turnActions,
   viewFor,
   type Action,
   type Game,
@@ -18,6 +21,8 @@ import {
   type Toggle,
   type View,
 } from "./engine.ts";
+import { INTRO_MS, MOVE_MS, RESERVE_MS } from "./limits.ts";
+import { GAME_CARDS } from "./minigames.ts";
 
 const AWAY_MS = 30_000;
 /** Browsers wake a hidden tab only once a minute, so waiting players get longer than that. */
@@ -31,6 +36,7 @@ const TURN_MS = 30_000;
 const QUEUE_MS_PER_PAIR = 30_000;
 const ABSENT_TURN_MS = 1000;
 const BOT_DRAW_MS = 250;
+const BOT_MOVE_MS = 700;
 /** Leaves time to call UNO late before a bot catches it. */
 const BOT_CATCH_MS = 2500;
 const MAX_STEPS_PER_POLL = 10;
@@ -54,9 +60,11 @@ export type LobbySize = 2 | 4 | 8 | 16 | 32;
 export type Visibility = "public" | "network" | "private";
 export type Ruleset = "tournament" | "party";
 
-/** Every toggle changes to the same value, except the two that have no place in a queue game. */
+/** Every toggle changes to the same value, except those that have no place in a queue game. */
 function allRules(on: boolean): Rules {
   const rules = Object.fromEntries(Object.keys(DEFAULT_RULES).map((key) => [key, on])) as Record<Toggle, boolean>;
+  // Strangers should not have to wait while two players are in a minigame.
+  for (const card of GAME_CARDS) rules[card] = false;
   return { ...rules, automatic: false, winnerStarts: false, handSize: DEFAULT_RULES.handSize };
 }
 const RULESETS: Record<Ruleset, Rules> = { tournament: allRules(false), party: allRules(true) };
@@ -116,6 +124,8 @@ type Room = Settings & {
   intermissionEnds: number;
   /** When the current turn last moved on. Bots and the turn timer count from here. */
   movedAt: number;
+  /** Extra time both duelists have left in the current minigame, in the order of its seats. */
+  reserves: [number, number];
   lastSeen: number;
 };
 
@@ -181,6 +191,8 @@ export type RoomView =
       /** Until the queue or the intermission ends. */
       secondsLeft: number;
       turnSecondsLeft: number | null;
+      /** What the player to move in a minigame has left once `turnSecondsLeft` is 0. */
+      reserveSecondsLeft: number | null;
       game: View | null;
     });
 
@@ -324,9 +336,25 @@ function rateForfeit(room: Room, player: Player) {
 
 // ─── Time ────────────────────────────────────────────────────────────────────
 
+/** Time for the current step before the room plays it, apart from bots and absent players. */
+function stepMs({ turnTimer, reserves }: Room, { duel }: Game): number {
+  if (duel) return duel.intro ? INTRO_MS : MOVE_MS + reserves[duel.board.mover];
+  return turnTimer ? TURN_MS : Infinity;
+}
+
+/** Starts the clock of the next step. */
+function restartClock(room: Room, at: number) {
+  room.movedAt = at;
+  if (room.game?.duel?.intro) room.reserves = [RESERVE_MS, RESERVE_MS];
+}
+
 /** Ends the turn of a player who is not playing it: pays what is owed, draws, and keeps the card. */
 function playForAbsent(game: Game) {
   const seat = game.turn;
+  if (game.duel) {
+    applyAction(game, seat, pick(turnActions(viewFor(game, seat))));
+    return;
+  }
   do {
     if (game.roulette === "choose") applyAction(game, seat, { type: "roulette", color: pick(COLORS) });
     else applyAction(game, seat, { type: game.drawn === null ? "draw" : "pass" });
@@ -339,6 +367,18 @@ function playBot(game: Game, elo: number) {
   if (game.exposed === seat) applyAction(game, seat, { type: "uno" });
 }
 
+/** Bots answer at once, but a bot in the minigame first waits for a person it plays against. */
+function answerForBots(room: Room, game: Game) {
+  const owes = (seat: number) => game.duel !== null && owesAnswer(game.duel, seat, game.hands[seat].length);
+  room.players.forEach((player, seat) => {
+    if (player.botElo === null || !owes(seat)) return;
+    const { seats } = game.duel!;
+    const rival = seats.includes(seat) ? seats.find((other) => other !== seat)! : seat;
+    if (room.players[rival].botElo === null && owes(rival)) return;
+    applyAction(game, seat, introAction(viewFor(game, seat)));
+  });
+}
+
 /** Plays every turn that is due without a person: bots, absent players and expired timers. */
 function runTurns(room: Room, game: Game, now: number) {
   const bots = room.players.flatMap((player, seat) => (player.botElo === null ? [] : [seat]));
@@ -347,18 +387,31 @@ function runTurns(room: Room, game: Game, now: number) {
   for (let i = 0; i < MAX_STEPS_PER_POLL && game.winner === null; i += 1) {
     const player = room.players[game.turn];
     const catching = bots.length > 0 && game.exposed !== null && room.players[game.exposed].botElo === null;
-    let wait = room.turnTimer ? TURN_MS : Infinity;
-    if (isAway(player, now)) wait = ABSENT_TURN_MS;
-    if (player.botElo !== null) wait = game.paying ? BOT_DRAW_MS : botTurnMs;
+    const intro = game.duel?.intro === true;
+    let wait = stepMs(room, game);
+    if (intro) {
+      answerForBots(room, game);
+      if (!game.duel?.intro) {
+        restartClock(room, now);
+        continue;
+      }
+    } else if (player.botElo !== null) {
+      wait = game.duel ? BOT_MOVE_MS : game.paying ? BOT_DRAW_MS : botTurnMs;
+    } else if (isAway(player, now)) {
+      wait = ABSENT_TURN_MS;
+    }
     if (catching) wait = BOT_CATCH_MS;
     const due = room.movedAt + wait;
     if (due > now) return;
 
+    // Only a player who let the clock run out gets here without being a bot or away.
+    if (game.duel && !intro && !catching) room.reserves[game.duel.board.mover] -= Math.max(0, wait - MOVE_MS);
     if (catching) applyAction(game, pick(bots), { type: "catch" });
+    else if (intro) endIntro(game);
     else if (player.botElo !== null) playBot(game, player.botElo);
     else playForAbsent(game);
     // After a long pause, do not rush through everything that was missed.
-    room.movedAt = Math.max(due, now - BOT_CATCH_MS);
+    restartClock(room, Math.max(due, now - BOT_CATCH_MS));
   }
 }
 
@@ -392,7 +445,9 @@ function nextRound(room: Room, now: number) {
 
 /** Differs before and after every change that `settle` can make. */
 function pulse({ stage, players, spectators, game }: Room): string {
-  return [stage, players.length, spectators.length, game?.log.length, game?.paid].join();
+  const duel = game?.duel;
+  const answers = duel && [...duel.double, ...duel.bets].filter((answer) => answer !== null).length;
+  return [stage, players.length, spectators.length, game?.log.length, game?.paid, duel?.board.moves, duel?.intro, answers].join();
 }
 
 /** Moves the room on after an action or as time passes. Rooms have no timers of their own. */
@@ -518,7 +573,9 @@ function viewRoom(room: Room, token: string | undefined, now: number): RoomView 
     };
   }
   const { game, queue } = room;
-  const timed = room.turnTimer && room.stage === "playing" && game && room.players[game.turn].botElo === null;
+  const running = room.stage === "playing" && game && (game.duel?.intro || room.players[game.turn].botElo === null);
+  const stepEnds = running ? room.movedAt + stepMs(room, game) : Infinity;
+  const reserve = running && game.duel && !game.duel.intro ? room.reserves[game.duel.board.mover] : null;
   return {
     joined: true,
     version: room.version,
@@ -547,7 +604,8 @@ function viewRoom(room: Room, token: string | undefined, now: number): RoomView 
     ready: stayers(room, now).length,
     queue: queue && { ruleset: queue.ruleset, size: queue.size },
     secondsLeft: secondsUntil(queue ? queue.endsAt : room.intermissionEnds, now),
-    turnSecondsLeft: timed ? secondsUntil(room.movedAt + TURN_MS, now) : null,
+    turnSecondsLeft: stepEnds === Infinity ? null : secondsUntil(stepEnds - (reserve ?? 0), now),
+    reserveSecondsLeft: reserve === null ? null : Math.min(Math.ceil(reserve / 1000), secondsUntil(stepEnds, now)),
     game: game && viewFor(game, seat),
   };
 }
@@ -595,6 +653,7 @@ function openRoom(
     lastWinner: null,
     intermissionEnds: 0,
     movedAt: now,
+    reserves: [RESERVE_MS, RESERVE_MS],
     lastSeen: now,
   };
   store.rooms.set(code, opened);
@@ -775,6 +834,7 @@ export function actInRoom(
     if (room.stage !== "lobby") throw new RoomError(409, "This game has already started.");
   };
 
+  const wasIntro = room.game?.duel?.intro;
   switch (action.type) {
     case "rules":
       requireHost();
@@ -824,11 +884,15 @@ export function actInRoom(
       break;
     default: {
       if (room.stage !== "playing" || !room.game) throw new RoomError(409, "No game is running.");
+      const mover = room.game.duel?.board.mover;
       const problem = applyAction(room.game, seat, action);
       if (problem) throw new RoomError(409, problem);
-      if (action.type !== "uno" && action.type !== "catch") room.movedAt = now;
+      if (action.type === "move") room.reserves[mover!] -= Math.max(0, now - room.movedAt - MOVE_MS);
+      if (!["uno", "catch", "ready", "bet"].includes(action.type)) restartClock(room, now);
     }
   }
+  // The last answer starts the minigame, and a duelist who leaves ends it.
+  if (wasIntro !== room.game?.duel?.intro) restartClock(room, now);
   room.version += 1;
   settle(room, now);
   if (isEmpty(room)) store.rooms.delete(room.code);

@@ -1,9 +1,22 @@
+import {
+  GAME_CARDS,
+  isGameCard,
+  legalMoves,
+  newBoard,
+  penaltyFor,
+  playMove,
+  type Board,
+  type GameCard,
+  type Result,
+} from "./minigames.ts";
+
 export const COLORS = ["red", "yellow", "green", "blue"] as const;
 export type Color = (typeof COLORS)[number];
 export type Value =
   | "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
   | "skip" | "reverse" | "draw2" | "wild" | "wild4"
-  | "shuffle" | "swap" | "skipAll" | "discardAll" | "wild6" | "wild10" | "roulette";
+  | "shuffle" | "swap" | "skipAll" | "discardAll" | "wild6" | "wild10" | "roulette"
+  | GameCard;
 export type Card = { color: Color | null; value: Value };
 
 /** Lobbies without a limit stop here, so one room cannot overload the server. */
@@ -34,6 +47,7 @@ export const CARDS: readonly Card[] = [
   ...wilds("wild6", 2),
   ...wilds("wild10", 2),
   ...wilds("roulette", 4),
+  ...GAME_CARDS.flatMap((value) => wilds(value, 1)),
 ];
 
 /** How many decks a game needs. */
@@ -54,7 +68,7 @@ function isDrawCard(value: Value): value is DrawKind {
   return value in DRAW_SIZE;
 }
 
-export type Rules = {
+export type Rules = Record<GameCard, boolean> & {
   stackSame: boolean;
   /** A bigger draw card answers a smaller one. */
   fourOnTwo: boolean;
@@ -100,6 +114,12 @@ export const DEFAULT_RULES: Rules = {
   wildSix: false,
   wildTen: false,
   colorRoulette: false,
+  connect4: false,
+  ultimate: false,
+  gomoku: false,
+  dots: false,
+  rps: false,
+  checkers: false,
   handSize: 7,
 };
 
@@ -116,7 +136,8 @@ const CARD_RULES: Partial<Record<Value, Toggle>> = {
 /** The id of every card that these rules put in the game. */
 export function cardsInPlay(rules: Rules, decks: number): number[] {
   return Array.from({ length: decks * CARDS.length }, (_, id) => id).filter((id) => {
-    const rule = CARD_RULES[cardOf(id).value];
+    const { value } = cardOf(id);
+    const rule = isGameCard(value) ? value : CARD_RULES[value];
     return rule === undefined || rules[rule];
   });
 }
@@ -133,7 +154,29 @@ export type GameEvent =
   | { type: "shuffle"; seat: number }
   | { type: "dump"; seat: number; count: number }
   | { type: "roulette"; seat: number; color: Color }
+  | { type: "duel"; seat: number; target: number; kind: GameCard }
+  /** `winner` is null for a tie. `duel` is how it ended. */
+  | { type: "duelEnd"; seat: number; winner: number | null; duel: Duel }
+  /** How many cards each bettor gained, or lost when negative. */
+  | { type: "bets"; seat: number; changes: { seat: number; change: number }[] }
   | { type: "left"; seat: number };
+
+/** A bet on a seat. With `on` null it is a pass, or a bet that the viewer may not see yet. */
+export type Bet = { on: number | null; count: number };
+
+/** A minigame between two seats. While it runs, `turn` is the seat that moves in it. */
+export type Duel = {
+  kind: GameCard;
+  /** The challenged player, then the one who played the card. */
+  seats: [number, number];
+  board: Board;
+  /** The rules are showing and bets are open. Nobody can move yet. */
+  intro: boolean;
+  /** Whether each duelist wants to double the penalty. Null until they are ready. */
+  double: [boolean | null, boolean | null];
+  /** By seat. Null for anyone who has not answered. */
+  bets: (Bet | null)[];
+};
 
 /** What a seat could not play when it last drew, and how many cards it has gained since. */
 type Stuck = { color: Color; value: Value; fresh: number };
@@ -163,6 +206,7 @@ export type Game = {
   called: number | null;
   /** The seat that is on one card without calling UNO. */
   exposed: number | null;
+  duel: Duel | null;
   winner: number | null;
   gone: boolean[];
   stuck: (Stuck | null)[];
@@ -189,8 +233,11 @@ export type TurnAction =
   | { type: "play"; card: number; then?: number[]; color?: Color; target?: number }
   | { type: "roulette"; color: Color }
   | { type: "draw" }
-  | { type: "pass" };
-export type Action = TurnAction | { type: "uno" } | { type: "catch" };
+  | { type: "pass" }
+  | { type: "move"; cell: number };
+/** What a player can answer during the intro of a minigame. */
+export type IntroAction = { type: "ready"; double: boolean } | { type: "bet"; on: number | null; count: number };
+export type Action = TurnAction | IntroAction | { type: "uno" } | { type: "catch" };
 
 export type Rng = () => number;
 
@@ -234,6 +281,7 @@ export function newGame(
     drawn: null,
     called: null,
     exposed: null,
+    duel: null,
     winner: null,
     gone: hands.map(() => false),
     stuck: hands.map(() => null),
@@ -244,12 +292,24 @@ export function newGame(
   return game;
 }
 
+/** Hides the open pick of Rock Paper Scissors and, during the intro, what others bet. */
+function duelFor(duel: Duel, seat: number): Duel {
+  const { board, bets, intro, seats } = duel;
+  const hideBet = (bet: Bet | null, i: number) => (intro && bet && i !== seat ? { on: null, count: 0 } : bet);
+  return {
+    ...duel,
+    board: seat === seats[0] ? board : { ...board, secret: null },
+    bets: bets.map(hideBet),
+  };
+}
+
 /** Seat -1 is a spectator, who sees no hand at all. */
 export function viewFor(game: Game, seat: number): View {
   const { hands, deck, ...open } = game;
   return {
     ...open,
     drawn: game.turn === seat ? game.drawn : null,
+    duel: game.duel && duelFor(game.duel, seat),
     revealed: seat === -1 ? hands.map(() => []) : game.revealed,
     log: game.log.slice(-VISIBLE_EVENTS),
     eventCount: game.log.length,
@@ -262,13 +322,13 @@ export function viewFor(game: Game, seat: number): View {
 
 type Table = Pick<
   Game,
-  "rules" | "discard" | "color" | "pending" | "pendingKind" | "paying" | "roulette" | "drawn"
+  "rules" | "discard" | "color" | "pending" | "pendingKind" | "paying" | "roulette" | "drawn" | "duel"
 >;
 
 /** Whether the current player may play this card now. */
 export function canPlay(table: Table, card: number): boolean {
   const { color, value } = cardOf(card);
-  if (table.paying || table.roulette) return false;
+  if (table.paying || table.roulette || table.duel) return false;
   if (table.drawn !== null && table.drawn !== card) return false;
   if (table.pending > 0) {
     if (value === "skip" || value === "reverse") return table.rules.counterDraws;
@@ -314,15 +374,15 @@ export function needsColor(card: number): boolean {
   return color === null && value !== "roulette";
 }
 
-/** Seats a 7 or a Swap Hands can swap with, or none when this play does not swap. */
-export function swapTargets(
+/** Seats to swap hands with or to challenge, or none when this play does neither. */
+export function targetsFor(
   view: Pick<View, "rules" | "gone" | "hand" | "seat">,
   card: number,
   played = 1,
 ): number[] {
   const { value } = cardOf(card);
-  const swaps = value === "swap" || (value === "7" && view.rules.sevenZero);
-  if (!swaps || view.hand.length <= played) return [];
+  const aimed = value === "swap" || isGameCard(value) || (value === "7" && view.rules.sevenZero);
+  if (!aimed || view.hand.length <= played) return [];
   return view.gone.flatMap((gone, seat) => (gone || seat === view.seat ? [] : [seat]));
 }
 
@@ -332,11 +392,15 @@ export function swapTargets(
  */
 export function turnActions(view: View): TurnAction[] {
   if (view.turn !== view.seat || view.winner !== null) return [];
+  if (view.duel) {
+    const { kind, board, intro } = view.duel;
+    return intro ? [] : legalMoves(kind, board).map((cell) => ({ type: "move", cell }));
+  }
   if (view.roulette === "choose") return COLORS.map((color) => ({ type: "roulette", color }));
   const actions: TurnAction[] = [];
   const faces = new Set<string>();
   const addPlays = (play: Extract<TurnAction, { type: "play" }>) => {
-    const targets = swapTargets(view, play.card, 1 + (play.then?.length ?? 0));
+    const targets = targetsFor(view, play.card, 1 + (play.then?.length ?? 0));
     for (const color of needsColor(play.card) ? COLORS : [undefined]) {
       if (targets.length === 0) actions.push({ ...play, color });
       for (const target of targets) actions.push({ ...play, color, target });
@@ -433,7 +497,7 @@ function drawOne(game: Game, rng: Rng): number {
 
 /** With automatic draws, takes every draw a player has no say in until there is a decision to make. */
 function settleTurn(game: Game, rng: Rng) {
-  if (!game.rules.automatic) return;
+  if (!game.rules.automatic || game.duel) return;
   let emptyDraws = 0;
   while (game.winner === null && !game.hands[game.turn].some((card) => canPlay(game, card))) {
     if (game.roulette === "choose") return;
@@ -476,6 +540,122 @@ function shuffleHands(game: Game, rng: Rng) {
   });
 }
 
+// ─── Minigames ───────────────────────────────────────────────────────────────
+
+/** The most cards a hand of this size can bet. */
+export function maxBet(cards: number): number {
+  return Math.floor(cards / 2);
+}
+
+/** Cards to draw for a wrong bet: the bet and half as much again. */
+export function wrongBetCost(count: number): number {
+  return Math.floor(count * 1.5);
+}
+
+/** Whether the intro still waits for this seat, which holds this many cards. */
+export function owesAnswer(duel: Duel, seat: number, cards: number): boolean {
+  const side = duel.seats.indexOf(seat);
+  if (!duel.intro) return false;
+  return side === -1 ? duel.bets[seat] === null && maxBet(cards) > 0 : duel.double[side] === null;
+}
+
+function startWhenAnswered(game: Game, duel: Duel) {
+  if (!game.hands.some((hand, seat) => owesAnswer(duel, seat, hand.length))) duel.intro = false;
+}
+
+function actInDuel(game: Game, duel: Duel, seat: number, action: Action, rng: Rng): string | null {
+  const { kind, seats, board } = duel;
+  const side = seats.indexOf(seat);
+  if (action.type === "ready" || action.type === "bet") {
+    if (!duel.intro) return "The minigame has already started.";
+    if (action.type === "ready") {
+      if (side === -1) return "You are not in this minigame.";
+      if (duel.double[side] !== null) return "You are ready already.";
+      duel.double[side] = action.double;
+    } else {
+      const { on, count } = action;
+      if (side !== -1) return "You cannot bet on your own minigame.";
+      if (duel.bets[seat]) return "You have bet already.";
+      if (on === null) {
+        duel.bets[seat] = { on, count: 0 };
+      } else {
+        if (!seats.includes(on)) return "Bet on one of the two players.";
+        if (!Number.isInteger(count) || count < 1 || count > maxBet(game.hands[seat].length)) {
+          return "You can bet up to half of your cards.";
+        }
+        duel.bets[seat] = { on, count };
+      }
+    }
+    startWhenAnswered(game, duel);
+    return null;
+  }
+  if (duel.intro) return "The minigame has not started yet.";
+  if (game.turn !== seat) return "It is not your turn.";
+  if (action.type !== "move") return "Finish the minigame first.";
+  if (!legalMoves(kind, board).includes(action.cell)) return "You cannot move there.";
+  game.exposed = null;
+  playMove(kind, board, action.cell);
+  if (board.result === null) game.turn = seats[board.mover];
+  else endDuel(game, board.result, rng);
+  return null;
+}
+
+/** Cards from right bets go to the players who bet wrong, then the deck covers what is missing. */
+function settleBets(game: Game, { seats, bets }: Duel, winner: number, rng: Rng) {
+  const changes: { seat: number; change: number }[] = [];
+  const pool: number[] = [];
+  const placed = bets.flatMap((bet, seat) => (bet?.on != null && !game.gone[seat] ? [{ ...bet, seat }] : []));
+  for (const { on, count, seat } of placed) {
+    if (on !== winner) continue;
+    const lost = shuffle([...game.hands[seat]], rng).slice(0, count);
+    game.hands[seat] = game.hands[seat].filter((card) => !lost.includes(card));
+    game.revealed[seat] = game.revealed[seat].filter((card) => !lost.includes(card));
+    pool.push(...lost);
+    changes.push({ seat, change: -count });
+  }
+  shuffle(pool, rng);
+  for (const { on, count, seat } of placed) {
+    if (on === winner) continue;
+    const cost = wrongBetCost(count);
+    const won = pool.splice(0, cost);
+    game.hands[seat].push(...won);
+    const stuck = game.stuck[seat];
+    if (stuck) stuck.fresh += won.length;
+    const drawn = give(game, seat, cost - won.length, rng);
+    changes.push({ seat, change: won.length + drawn.length });
+  }
+  game.deck.unshift(...pool);
+  if (changes.length > 0) game.log.push({ type: "bets", seat: seats[1], changes });
+}
+
+/** Settles the minigame and hands the turn to the player after the challenger. */
+export function endDuel(game: Game, result: Result, rng: Rng, penalty?: number) {
+  const duel = game.duel!;
+  const { seats, board, double } = duel;
+  const winner = result === "tie" ? null : seats[result];
+  game.duel = null;
+  game.exposed = null;
+  game.turn = seats[1];
+  game.log.push({ type: "duelEnd", seat: seats[1], winner, duel });
+  if (winner !== null) {
+    settleBets(game, duel, winner, rng);
+    const loser = seats[result === 0 ? 1 : 0];
+    const full = penalty ?? penaltyFor(board.moves, double[0] === true && double[1] === true);
+    // Playing a game card should be worth the risk, so the challenger pays half.
+    const cards = give(game, loser, loser === seats[1] ? Math.floor(full / 2) : full, rng);
+    game.log.push({ type: "draw", seat: loser, count: cards.length });
+  }
+  advance(game, 1);
+  settleTurn(game, rng);
+}
+
+/** Starts the minigame for everyone, whoever has not answered yet. */
+export function endIntro(game: Game) {
+  if (game.duel) game.duel.intro = false;
+}
+
+// ─── Actions ─────────────────────────────────────────────────────────────────
+
 function playCard(
   game: Game,
   seat: number,
@@ -498,10 +678,10 @@ function playCard(
     : (cardOf(cards[cards.length - 1]).color ?? game.color);
   if (!nextColor) return "Pick a color.";
 
-  const targets = swapTargets({ rules: game.rules, gone: game.gone, hand, seat }, card, cards.length);
+  const targets = targetsFor({ rules: game.rules, gone: game.gone, hand, seat }, card, cards.length);
   const target = targets.length === 1 ? targets[0] : action.target;
   if (targets.length > 0 && (target === undefined || !targets.includes(target))) {
-    return "Pick a player to swap hands with.";
+    return isGameCard(value) ? "Pick a player to challenge." : "Pick a player to swap hands with.";
   }
 
   const calledUno = game.called === seat;
@@ -550,7 +730,7 @@ function playCard(
     game.pendingKind = value;
   }
   if (value === "roulette") game.roulette = "choose";
-  if (targets.length > 0) {
+  if (targets.length > 0 && !isGameCard(value)) {
     moveHands(game, [seat, target!], [target!, seat]);
     game.log.push({ type: "swap", seat, target: target! });
   }
@@ -568,6 +748,19 @@ function playCard(
     // Nobody can foresee what a shuffle deals them, so it never leaves anyone open to a catch.
     if (calledUno || game.rules.automatic) game.log.push({ type: "uno", seat });
     else game.exposed = seat;
+  }
+  if (isGameCard(value)) {
+    game.duel = {
+      kind: value,
+      seats: [target!, seat],
+      board: newBoard(value),
+      intro: true,
+      double: [null, null],
+      bets: game.hands.map(() => null),
+    };
+    game.turn = target!;
+    game.log.push({ type: "duel", seat, target: target!, kind: value });
+    return null;
   }
   advance(game, steps);
   settleTurn(game, rng);
@@ -590,7 +783,7 @@ export function applyAction(
       game.log.push({ type: "uno", seat });
       return null;
     }
-    if (game.turn !== seat || !canReachOne(game, game.hands[seat])) {
+    if (game.turn !== seat || game.duel || !canReachOne(game, game.hands[seat])) {
       return "Call UNO when you are about to have one card.";
     }
     game.called = seat;
@@ -605,6 +798,9 @@ export function applyAction(
     game.log.push({ type: "caught", seat: target, by: seat });
     return null;
   }
+
+  if (game.duel) return actInDuel(game, game.duel, seat, action, rng);
+  if (action.type === "move" || action.type === "ready" || action.type === "bet") return "The minigame is over.";
 
   if (game.turn !== seat) return "It is not your turn.";
   if (action.type === "play") return playCard(game, seat, action, rng);
@@ -653,9 +849,20 @@ export function removePlayer(game: Game, seat: number, rng: Rng = Math.random) {
   const left = activeSeats(game);
   if (left.length === 1) {
     game.winner = left[0];
+    game.duel = null;
     return;
   }
-  if (game.turn === seat) {
+  const { duel } = game;
+  const ended = duel !== null && duel.seats.includes(seat);
+  if (duel && ended) {
+    // Nobody pays for a minigame that was not finished.
+    game.duel = null;
+    game.turn = duel.seats[1];
+  } else if (duel) {
+    duel.bets[seat] = null;
+    startWhenAnswered(game, duel);
+  }
+  if (game.turn === seat || ended) {
     game.drawn = null;
     game.called = null;
     clearDebt(game);

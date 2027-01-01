@@ -245,6 +245,8 @@ const RECIPES: Record<Cue, (audio: Output, at: number, step: number) => void> = 
     tone(a, at, 500, 0.35, { type: "triangle", to: 80, gain: 0.4 });
   },
   roulette: (a, at) => notes(a, at, [880, 830, 784, 740, 698, 659, 622], 0.05),
+  duel: (a, at) => notes(a, at, [392, 392, 587, 784], 0.1, { gain: 0.3 }),
+  duelEnd: (a, at) => notes(a, at, [784, 587, 784], 0.1, { type: "triangle", gain: 0.35 }),
   left: (a, at) => notes(a, at, [440, 330], 0.12, { type: "sine", gain: 0.3 }),
 };
 

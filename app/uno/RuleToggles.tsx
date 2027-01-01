@@ -1,5 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { DEFAULT_RULES, MAX_HAND_SIZE, MIN_HAND_SIZE, type Rules, type Toggle } from "@/lib/uno/engine";
+import { GAME_CARDS } from "@/lib/uno/minigames";
+import { GAME_HELP, GAME_NAMES } from "./CardFace";
 import styles from "./uno.module.css";
 
 type RuleText = {
@@ -91,6 +93,14 @@ const FOLDERS: { title: string; rules: RuleText[] }[] = [
         detail: "The next player picks a color, then draws until that color shows up.",
       },
     ],
+  },
+  {
+    title: "Game cards",
+    rules: GAME_CARDS.map((key) => ({
+      key,
+      label: GAME_NAMES[key],
+      detail: `A card that challenges a player to a minigame. The loser draws. ${GAME_HELP[key]}`,
+    })),
   },
   {
     title: "Game flow",

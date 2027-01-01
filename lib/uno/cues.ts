@@ -4,7 +4,7 @@ import { cardOf, type GameEvent, type View } from "./engine.ts";
 export type Cue =
   | "deal" | "slap" | "draw" | "tap" | "turn" | "tick" | "win" | "lose" | "chat" | "join"
   | "skip" | "reverse" | "wild" | "draw2" | "wild4" | "wild6" | "wild10"
-  | Exclude<GameEvent["type"], "play" | "draw">;
+  | Exclude<GameEvent["type"], "play" | "draw" | "bets">;
 
 /** A longer run of one sound says nothing more. */
 const MAX_RUN = 12;
@@ -12,7 +12,7 @@ const MAX_RUN = 12;
 const MAX_EVENTS = 6;
 
 function run(cue: Cue, count: number): Cue[] {
-  return Array.from({ length: Math.min(count, MAX_RUN) }, () => cue);
+  return Array.from({ length: Math.max(0, Math.min(count, MAX_RUN)) }, () => cue);
 }
 
 /** One slap for each card that lands, then an accent for special cards. */
@@ -60,15 +60,20 @@ export function cuesFor(prev: View | null, next: View): Cue[] {
     } else if (event.type === "draw") {
       cues.push(...run("draw", event.count - (event.seat === seat ? heard : 0)));
       if (event.seat === seat) heard = 0;
+    } else if (event.type === "bets") {
+      cues.push(...run("draw", event.changes.find((change) => change.seat === seat)?.change ?? 0));
     } else {
       cues.push(event.type);
     }
   }
   if (next.turn === seat) cues.push(...run("draw", next.paid - heard));
 
+  const inMinigame = old?.duel != null && next.duel !== null;
+  if (inMinigame && old.turn !== seat && next.duel!.board.moves > old.duel!.board.moves) cues.push("tap");
+
   if (next.winner !== null) {
     if (!old || old.winner === null) cues.push(seat === -1 || next.winner === seat ? "win" : "lose");
-  } else if (next.turn === seat && old?.turn !== seat) {
+  } else if (next.turn === seat && old?.turn !== seat && !inMinigame) {
     cues.push("turn");
   }
   return cues;

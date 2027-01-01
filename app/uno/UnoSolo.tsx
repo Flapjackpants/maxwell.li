@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { chooseAction } from "@/lib/uno/bot";
+import { chooseAction, introAction, quickAction } from "@/lib/uno/bot";
 import { CAT_MODE_OFF, nextCatMode } from "@/lib/uno/cat-mode";
-import { applyAction, DEFAULT_RULES, newGame, viewFor, type Action, type Color, type Game } from "@/lib/uno/engine";
+import { applyAction, DEFAULT_RULES, endIntro, newGame, viewFor, type Action, type Color, type Game } from "@/lib/uno/engine";
+import { INTRO_MS, MOVE_MS, RESERVE_MS } from "@/lib/uno/limits";
 import { Modal } from "./Modal";
 import { RuleToggles } from "./RuleToggles";
 import { UnoTable } from "./UnoTable";
@@ -16,6 +17,23 @@ const BOT_TURN_MS = 900;
 const BOT_DRAW_MS = 350;
 /** Leaves time to call UNO late before the bot catches it. */
 const BOT_CATCH_MS = 2500;
+const INTRO_SECONDS = INTRO_MS / 1000;
+const MOVE_SECONDS = MOVE_MS / 1000;
+const RESERVE_SECONDS = RESERVE_MS / 1000;
+
+/** Seconds since this step of a minigame began. Without a step, nothing counts. */
+function useElapsed(step: string | null): number {
+  const [clock, setClock] = useState({ step, seconds: 0 });
+  useEffect(() => {
+    if (step === null) return;
+    const timer = setInterval(
+      () => setClock((old) => ({ step, seconds: old.step === step ? old.seconds + 1 : 1 })),
+      1000,
+    );
+    return () => clearInterval(timer);
+  }, [step]);
+  return clock.step === step ? clock.seconds : 0;
+}
 
 export function UnoSolo({
   onTint,
@@ -32,6 +50,14 @@ export function UnoSolo({
   const [wins, setWins] = useState([0, 0]);
   const [lastWinner, setLastWinner] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reserve, setReserve] = useState(RESERVE_SECONDS);
+
+  const duel = game?.winner === null ? game.duel : null;
+  const myMove = duel !== null && !duel.intro && game?.turn === YOU;
+  const elapsed = useElapsed(
+    duel?.intro ? `intro ${game?.log.length}` : myMove ? `move ${game?.log.length} ${duel.board.moves}` : null,
+  );
+  const timeUp = duel !== null && (duel.intro ? elapsed >= INTRO_SECONDS : myMove && elapsed >= MOVE_SECONDS + reserve);
 
   useEffect(() => {
     onCatMode(cat.on);
@@ -39,6 +65,7 @@ export function UnoSolo({
   }, [cat.on, onCatMode]);
 
   function commit(next: Game) {
+    if (next.duel?.intro) setReserve(RESERVE_SECONDS);
     setGame(next);
     setError(null);
     if (next.winner !== null) {
@@ -56,14 +83,35 @@ export function UnoSolo({
     if (!game) return;
     const next = structuredClone(game);
     const problem = applyAction(next, YOU, action);
-    if (problem) setError(problem);
-    else commit(next);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (action.type === "ready" && next.duel?.intro) applyAction(next, BOT, introAction(viewFor(next, BOT)));
+    if (action.type === "move") setReserve((left) => left - Math.max(0, elapsed - MOVE_SECONDS));
+    commit(next);
   }
+
+  // Nobody waits for you here, but minigames are on the clock all the same.
+  useEffect(() => {
+    if (!game || !timeUp) return;
+    const timer = setTimeout(() => {
+      const next = structuredClone(game);
+      if (next.duel?.intro) {
+        endIntro(next);
+      } else {
+        applyAction(next, YOU, quickAction(next, Math.random));
+        setReserve(0);
+      }
+      commit(next);
+    });
+    return () => clearTimeout(timer);
+  }, [game, timeUp]);
 
   useEffect(() => {
     if (!game || game.winner !== null) return;
     const catching = game.exposed === YOU;
-    if (!catching && game.turn !== BOT) return;
+    if (!catching && (game.turn !== BOT || game.duel?.intro)) return;
     const timer = setTimeout(() => {
       const next = structuredClone(game);
       if (catching) {
@@ -110,6 +158,8 @@ export function UnoSolo({
       <UnoTable
         view={viewFor(game, YOU)}
         players={[{ name: "You", wins: wins[YOU] }, { name: "Bot", wins: wins[BOT] }]}
+        turnSecondsLeft={duel?.intro ? INTRO_SECONDS - elapsed : myMove ? Math.max(0, MOVE_SECONDS - elapsed) : null}
+        reserveSecondsLeft={myMove ? Math.min(reserve, MOVE_SECONDS + reserve - elapsed) : null}
         busy={false}
         error={error}
         onAction={act}

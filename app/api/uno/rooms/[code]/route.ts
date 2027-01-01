@@ -10,6 +10,7 @@ import {
   MIN_HAND_SIZE,
   type Rules,
 } from "@/lib/uno/engine";
+import { MOVE_LIMIT } from "@/lib/uno/minigames";
 import { MAX_CHAT_LENGTH } from "@/lib/uno/limits";
 import { actInRoom, getRoom, networkOf, waitForNews } from "@/lib/uno/rooms";
 import { lobbySize } from "../schemas";
@@ -52,6 +53,9 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("roulette"), color: z.enum(COLORS) }),
   z.object({ type: z.literal("draw") }),
   z.object({ type: z.literal("pass") }),
+  z.object({ type: z.literal("move"), cell: z.number().int().min(0).max(MOVE_LIMIT - 1) }),
+  z.object({ type: z.literal("ready"), double: z.boolean() }),
+  z.object({ type: z.literal("bet"), on: seat.nullable(), count: z.number().int().min(0) }),
   z.object({ type: z.literal("uno") }),
   z.object({ type: z.literal("catch") }),
 ]);
