@@ -16,6 +16,7 @@ function isProtectedPath(pathname: string): boolean {
   return (
     pathname.startsWith("/admin") ||
     pathname.startsWith("/dashboard") ||
+    pathname === "/apply" ||
     pathname === "/retro/blog/new" ||
     /^\/retro\/blog\/\d+\/edit$/.test(pathname)
   );
@@ -51,6 +52,7 @@ export const config = {
     "/admin/:path*",
     "/dashboard",
     "/dashboard/:path*",
+    "/apply",
     "/retro/blog/new",
     "/retro/blog/:id/edit",
   ],
