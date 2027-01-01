@@ -797,6 +797,7 @@
 }
 
 .opponents li {
+  position: relative;
   display: flex;
   max-width: 13rem;
   flex-direction: column;
@@ -1176,61 +1177,111 @@
   text-align: center;
 }
 
-/* Stays under the thumb while a long hand scrolls behind it. */
+/*
+ * What you can do besides tapping a card. It is always as tall, so nothing moves when a choice opens, and
+ * anything taller grows up over the hand. Stays in reach while a long hand scrolls behind it.
+ */
 .bar {
   position: sticky;
-  bottom: 0;
+  bottom: max(var(--s-2), env(safe-area-inset-bottom));
   z-index: 10;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-  margin-inline: calc(-1 * var(--gutter));
-  padding: var(--s-3) var(--gutter) max(var(--s-4), env(safe-area-inset-bottom));
-  background: var(--panel-deep);
+  display: grid;
+  height: 3.75rem;
+  grid-template-rows: 100%;
+  align-items: end;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.bar > * {
+  grid-area: 1 / 1;
+  pointer-events: auto;
 }
 
 .bar .btn {
-  width: 100%;
-}
-
-.bar .pass {
-  width: auto;
-  min-height: 2.5rem;
-  align-self: center;
-  padding-block: var(--s-1);
-  font-size: 1.15rem;
-}
-
-.barHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
   min-height: 2.75rem;
-  padding-bottom: var(--s-2);
+  margin-bottom: 5px;
+  font-size: 1.25rem;
+}
+
+/* Above whatever is in the bar. */
+.bar .error {
+  position: absolute;
+  padding: var(--s-1) var(--s-3);
+  border-radius: 0.6rem;
+  background: var(--ink);
+  bottom: calc(100% + var(--s-1));
+  width: max-content;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.tray {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-1) var(--s-3);
+  padding: var(--s-1) var(--s-3);
+  border-radius: 0.9rem;
+  background: var(--panel-deep);
+  box-shadow: 0 4px 0 rgb(0 0 0 / 0.4);
   line-height: 1.1;
 }
 
-.bar .barHead .btn {
-  width: auto;
-  min-height: 2.5rem;
-  flex-shrink: 0;
+.targets {
+  display: flex;
+  width: 100%;
+  max-height: 40dvh;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+  overflow-y: auto;
 }
 
+.spot {
+  position: relative;
+}
+
+/* Two colors on each side of the pile, clear of its label, which can still be tapped to call UNO. */
 .colors {
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  z-index: 13;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--s-2);
+  grid-template-columns: repeat(2, 2.75rem);
+  align-content: center;
+  gap: 0.85rem calc(var(--card-w) - 0.5rem);
+  scroll-margin: 4rem;
+  translate: -50% 0;
+  pointer-events: none;
 }
 
 .colors .btn {
-  padding-inline: 0;
-  font-size: 1.35rem;
+  min-height: 2.75rem;
+  padding: 0;
+  animation: pop 320ms ease-out;
+  pointer-events: auto;
 }
 
-.targets {
-  max-height: 40dvh;
-  overflow-y: auto;
+.center:has(.colors) > :is(.deck, .direction) {
+  opacity: 0.3;
+}
+
+/* Covers a player who can be picked. */
+.target {
+  position: absolute;
+  inset: -2px;
+  z-index: 11;
+  border: 3px solid var(--gold);
+  border-radius: 0.9rem;
+  background: rgb(255 201 74 / 0.18);
+  cursor: pointer;
+  scroll-margin: 4rem;
+  touch-action: manipulation;
+  animation: throb 700ms ease-in-out infinite alternate;
 }
 
 .choices {
@@ -1893,48 +1944,6 @@
     font-size: 1.25rem;
   }
 
-  /* Always the same height, so choosing something never covers or moves the hand. */
-  .bar {
-    min-height: 8.25rem;
-  }
-
-  .bar:empty,
-  .bar:has(.picker) {
-    background: none;
-    pointer-events: none;
-  }
-
-  /* One small floating row, so the table stays in view while picking a color. */
-  .picker {
-    display: flex;
-    align-items: center;
-    gap: var(--s-2);
-    margin-top: auto;
-    padding: var(--s-2) var(--s-2) calc(var(--s-2) + 5px);
-    border-radius: 0.9rem;
-    background: var(--panel-deep);
-    pointer-events: auto;
-  }
-
-  .picker .barHead {
-    display: contents;
-  }
-
-  .picker p {
-    display: none;
-  }
-
-  .picker .colors {
-    flex: 1;
-    gap: var(--s-1);
-  }
-
-  .bar .picker .btn {
-    min-height: 2.75rem;
-    padding-inline: 2px;
-    font-size: 1.15rem;
-  }
-
   /* An endless animation on every card costs phones too much. */
   .card {
     animation: none;
@@ -1969,24 +1978,35 @@
     font-size: 8rem;
   }
 
+  /* Cards go to the next row before they cover the symbol in the middle of another. */
   .hand {
-    padding-block: var(--s-6) var(--s-8);
+    --strip: calc(var(--card-w) * 0.88);
+    padding-block: var(--s-6) var(--s-4);
+    padding-right: calc(var(--card-w) - var(--strip));
+  }
+
+  .hand li {
+    min-width: var(--strip);
+    flex-basis: var(--strip);
+  }
+
+  /* In the space that the page keeps free below the table anyway. */
+  .bar {
+    margin-bottom: calc(-1 * var(--header-room));
+  }
+
+  .colors {
+    grid-template-columns: repeat(2, 3.25rem);
+    column-gap: calc(var(--card-w) + 2.5rem);
+  }
+
+  .colors .btn {
+    min-height: 3.25rem;
   }
 
   /* A held fan: the middle sits highest and the ends tilt out. */
-  .hand li {
+  .hand[data-wrapped="false"] li {
     transform: translateY(calc(var(--offset) * var(--offset) * 1.1rem)) rotate(calc(var(--offset) * 6deg));
-  }
-
-  .bar {
-    position: static;
-    margin-inline: 0;
-    padding: var(--s-3) var(--s-3) var(--s-4);
-    border-radius: 0.9rem;
-  }
-
-  .bar:empty {
-    display: none;
   }
 }
 
@@ -1998,6 +2018,17 @@
 
   .hand {
     padding-block: var(--s-4) var(--s-3);
+  }
+
+  .bar {
+    margin-top: calc(-1 * var(--s-3));
+  }
+}
+
+/* The narrowest phones: room for the colors beside the pile. */
+@media (max-width: 359px) {
+  .center {
+    gap: var(--s-4);
   }
 }
 

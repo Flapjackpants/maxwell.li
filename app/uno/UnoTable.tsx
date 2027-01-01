@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { MotionConfig, motion, useAnimate, useReducedMotion } from "framer-motion";
 import {
   canPlay,
@@ -256,6 +256,22 @@ function usePeek() {
   return { peek, peekProps };
 }
 
+/** Whether the cards of the hand are in more than one row. Only a single row looks like a held fan. */
+function useWrapped(hand: RefObject<HTMLUListElement | null>, count: number): boolean {
+  const [wrapped, setWrapped] = useState(false);
+  useEffect(() => {
+    if (!hand.current) return;
+    // It also reports once right away, so a new number of cards is measured too.
+    const observer = new ResizeObserver(([{ target }]) => {
+      const [first, last] = [target.firstElementChild, target.lastElementChild] as (HTMLElement | null)[];
+      setWrapped(first?.offsetTop !== last?.offsetTop);
+    });
+    observer.observe(hand.current);
+    return () => observer.disconnect();
+  }, [hand, count]);
+  return wrapped;
+}
+
 /** Counts up to the cards drawn so far, and fades once the whole penalty is in. */
 function DrawCount({ count, done }: { count: number; done: boolean }) {
   const [shown, setShown] = useState(1);
@@ -412,7 +428,8 @@ export function UnoTable({
   const spinning = myTurn && view.roulette === "choose";
   const askColor = choosing.length > 0 && needsColor(choosing[0]) && pickedColor === null;
   const targets = choosing.length > 0 ? targetsFor(view, choosing[0], choosing.length) : [];
-  const asking = choosing.length > 0 || spinning;
+  const pickingColor = spinning || (choosing.length > 0 && ready && askColor);
+  const aiming = choosing.length > 0 && ready && !askColor;
   const canJoin = (card: number) =>
     building && (choosing.includes(card) || setMates(view.rules, view.hand, choosing[0]).includes(card));
 
@@ -426,10 +443,16 @@ export function UnoTable({
       ? "fans"
       : opponents.length <= MAX_TILES ? "tiles" : "names";
 
-  // A long hand can reach past the screen. Its choices sit below it, so bring both into view.
+  // A crowd has no room for tiles to tap, so it gets a list of names below the hand.
+  const tapTargets = aiming && layout !== "names";
+
+  const handList = useRef<HTMLUListElement>(null);
+  const wrapped = useWrapped(handList, over ? 0 : view.hand.length);
+
+  // A long hand can push the pile and the other players off the screen, and the choice is made there.
   useEffect(() => {
-    if (asking) window.scrollTo({ top: document.documentElement.scrollHeight });
-  }, [asking]);
+    if (pickingColor || tapTargets) table.current?.querySelector("[data-choice]")?.scrollIntoView({ block: "nearest" });
+  }, [table, pickingColor, tapTargets]);
 
   async function submit(cards: number[], extra: { color?: Color; target?: number } = {}) {
     const [card, ...then] = cards;
@@ -567,9 +590,10 @@ export function UnoTable({
     setCalling(null);
   }
 
-  const swapOrChallenge = choosing.length > 0 && isGameCard(cardOf(choosing[0]).value) ? "Challenge" : "Swap hands with";
+  const swapOrChallenge = choosing.length > 0 && isGameCard(cardOf(choosing[0]).value) ? "Challenge who?" : "Swap hands with who?";
 
   const cancel = <button type="button" className={styles.btn} onClick={() => setPicks([])}>Cancel</button>;
+  const aimAt = (seat: number) => submit(choosing, { color: pickedColor ?? undefined, target: seat });
 
   function nameTag(seat: number, count: number, showWins: boolean) {
     const { name, wins, bot, away } = players[seat];
@@ -616,6 +640,16 @@ export function UnoTable({
                       </span>
                     ))}
                   </span>
+                  {tapTargets && targets.includes(seat) && (
+                    <button
+                      type="button"
+                      data-choice
+                      className={styles.target}
+                      aria-label={`${swapOrChallenge} ${players[seat].name}, ${view.counts[seat]} ${view.counts[seat] === 1 ? "card" : "cards"}`}
+                      disabled={busy}
+                      onClick={() => aimAt(seat)}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -673,29 +707,40 @@ export function UnoTable({
                   {view.direction === 1 ? "→" : "←"}
                 </span>
               )}
-              <button
-                type="button"
-                className={styles.pile}
-                aria-label={`${pileHint ? `${pileHint} ` : ""}Top card: ${cardName(top)}${cardOf(top).color ? "" : `, ${COLOR_NAMES[view.color]}`}`}
-                disabled={!pileHint}
-                onClick={callOrCatch}
-              >
-                {!(dealing && fresh) && pile.map((card, i) => (
-                  <motion.span
-                    key={card}
-                    layoutId={`card-${card}`}
-                    layoutDependency={view.discard.length}
-                    initial={iPlayedTop ? false : { y: -220, scale: 1.5, rotate: -40, opacity: 0 }}
-                    animate={{ y: 0, scale: 1, rotate: ((card * 47) % 25) - 12, opacity: 1 }}
-                    transition={{ ...SPRING, delay: Math.max(0, i - (pile.length - landed)) * LANDING_GAP }}
-                  >
-                    <CardFace card={card} paint={card === top ? view.color : null} />
-                  </motion.span>
-                ))}
-                {(pileHint || calledUno) && (
-                  <span className={styles.bubble} data-hot={pileHint !== null}>{pileHint ?? "UNO called"}</span>
+              <div className={styles.spot}>
+                <button
+                  type="button"
+                  className={styles.pile}
+                  aria-label={`${pileHint ? `${pileHint} ` : ""}Top card: ${cardName(top)}${cardOf(top).color ? "" : `, ${COLOR_NAMES[view.color]}`}`}
+                  disabled={!pileHint}
+                  onClick={callOrCatch}
+                >
+                  {!(dealing && fresh) && pile.map((card, i) => (
+                    <motion.span
+                      key={card}
+                      layoutId={`card-${card}`}
+                      layoutDependency={view.discard.length}
+                      initial={iPlayedTop ? false : { y: -220, scale: 1.5, rotate: -40, opacity: 0 }}
+                      animate={{ y: 0, scale: 1, rotate: ((card * 47) % 25) - 12, opacity: 1 }}
+                      transition={{ ...SPRING, delay: Math.max(0, i - (pile.length - landed)) * LANDING_GAP }}
+                    >
+                      <CardFace card={card} paint={card === top ? view.color : null} />
+                    </motion.span>
+                  ))}
+                  {(pileHint || calledUno) && (
+                    <span className={styles.bubble} data-hot={pileHint !== null}>{pileHint ?? "UNO called"}</span>
+                  )}
+                </button>
+                {pickingColor && (
+                  <div data-choice role="group" aria-label="Pick a color" className={styles.colors}>
+                    {COLORS.map((color) => (
+                      <button key={color} type="button" className={styles.btn} data-color={color} aria-label={COLOR_NAMES[color]} disabled={busy} onClick={() => pickColor(color)}>
+                        {color[0]}
+                      </button>
+                    ))}
+                  </div>
                 )}
-              </button>
+              </div>
               {/* Waits for the last card, so it never hides the others landing. */}
               {drawn !== null ? (
                 <DrawCount key={moment} count={drawn} done={live.paid === 0} />
@@ -719,7 +764,7 @@ export function UnoTable({
                 {nameTag(view.seat, Math.max(0, view.hand.length - comingTo(view.seat)), true)}
                 {help && <p id="card-help" role="tooltip" className={styles.help}><strong>{cardName(peek!)}</strong> {help}</p>}
               </div>}
-              <ul className={styles.hand} aria-label={`Your hand, ${hand.length} cards`} data-turn={myTurn}>
+              <ul ref={handList} className={styles.hand} aria-label={`Your hand, ${hand.length} cards`} data-turn={myTurn} data-wrapped={wrapped}>
                 {hand.map((card, i) => {
                   const order = choosing.indexOf(card) + 1;
                   const offset = hand.length > 1 ? (i / (hand.length - 1)) * 2 - 1 : 0;
@@ -757,16 +802,14 @@ export function UnoTable({
 
               {view.seat !== -1 && <div className={styles.bar}>
                 {error && <p role="alert" className={styles.error}>{error}</p>}
-                {building && (
-                  <div role="group" aria-label="Your set">
-                    <div className={styles.barHead}>
-                      <p>
-                        {playable(choosing[0])
-                          ? "Tap more of the same card. The last one sets the color."
-                          : "Card 1 must match the pile. Tap the cards again to change the order."}
-                      </p>
-                      {cancel}
-                    </div>
+                {building ? (
+                  <div role="group" aria-label="Your set" className={styles.tray}>
+                    <p>
+                      {playable(choosing[0])
+                        ? "Add more of the same card. The last one sets the color."
+                        : "Card 1 must match the pile. Tap the cards again to change the order."}
+                    </p>
+                    {cancel}
                     <button
                       type="button"
                       className={styles.btn}
@@ -777,40 +820,24 @@ export function UnoTable({
                       Play {choosing.length}
                     </button>
                   </div>
-                )}
-                {choosing.length === 0 && myTurn && view.drawn !== null && (
-                  <button type="button" className={`${styles.btn} ${styles.pass}`} data-tone="blue" disabled={busy} onClick={() => onAction({ type: "pass" })}>
-                    Keep it and pass
-                  </button>
-                )}
-                {((choosing.length > 0 && ready) || spinning) && (
-                  <div
-                    role="group"
-                    className={askColor || spinning ? styles.picker : undefined}
-                    aria-label={askColor || spinning ? "Pick a color" : swapOrChallenge}
-                  >
-                    <div className={styles.barHead}>
-                      <p>{askColor || spinning ? "Pick a color" : swapOrChallenge}</p>
-                      {!spinning && cancel}
-                    </div>
-                    {askColor || spinning ? (
-                      <div className={styles.colors}>
-                        {COLORS.map((color) => (
-                          <button key={color} type="button" className={styles.btn} data-color={color} disabled={busy} onClick={() => pickColor(color)}>
-                            {COLOR_NAMES[color]}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className={`${styles.choices} ${styles.targets}`}>
+                ) : pickingColor || aiming ? (
+                  <div className={styles.tray}>
+                    <p>{pickingColor ? "Pick a color" : swapOrChallenge}</p>
+                    {!spinning && cancel}
+                    {aiming && !tapTargets && (
+                      <div role="group" aria-label={swapOrChallenge} className={styles.targets}>
                         {targets.map((seat) => (
-                          <button key={seat} type="button" className={styles.btn} data-tone="blue" onClick={() => submit(choosing, { color: pickedColor ?? undefined, target: seat })}>
+                          <button key={seat} type="button" className={styles.btn} data-tone="blue" disabled={busy} onClick={() => aimAt(seat)}>
                             {players[seat].name} ({view.counts[seat]})
                           </button>
                         ))}
                       </div>
                     )}
                   </div>
+                ) : myTurn && view.drawn !== null && (
+                  <button type="button" className={styles.btn} data-tone="blue" disabled={busy} onClick={() => onAction({ type: "pass" })}>
+                    Keep card
+                  </button>
                 )}
               </div>}
             </>
