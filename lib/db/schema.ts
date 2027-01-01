@@ -136,6 +136,13 @@ export const blogPosts = sqliteTable("blog_posts", {
     .default(sql`(unixepoch())`),
 });
 
+/** Application stats shown on /apply when the Google Sheet cannot be read. Single row with id = 1. */
+export const applicationSnapshot = sqliteTable("application_snapshot", {
+  id: integer("id").primaryKey(),
+  statsJson: text("stats_json").notNull(),
+  asOf: text("as_of").notNull(), // "YYYY-MM-DD"
+});
+
 /** UNO players. Separate from `users`, which are shop customers from the Discord server. */
 export const unoAccounts = sqliteTable(
   "uno_accounts",

@@ -6,6 +6,8 @@ import { fetchApplicationStats, GoogleAccessError } from "@/lib/applications/fet
 import { percentOf, type Application, type ApplicationStats } from "@/lib/applications/stats";
 import { getAdminSession } from "@/lib/auth/require-user";
 import { resolveAccessToken } from "@/lib/dashboard/oauth/flow";
+import { db } from "@/lib/db";
+import { applicationSnapshot } from "@/lib/db/schema";
 import { formatDate, formatMonth, formatPercent } from "@/lib/youtube/format";
 
 export const dynamic = "force-dynamic";
@@ -15,18 +17,15 @@ export const metadata: Metadata = {
   description: "Live internship application stats",
 };
 
-type Snapshot = ApplicationStats & { asOf: string }; // "YYYY-MM-DD"
 type Result = { stats: ApplicationStats } | { error: "google" | "other" };
 
-// shortcut: numbers pasted into an env var, never committed because the repo is
-// public; delete this fallback once the live Google connection works.
-function readSnapshot(): Snapshot | null {
-  const raw = process.env.APPLICATIONS_SNAPSHOT?.trim();
-  if (!raw) return null;
+// shortcut: numbers seeded by hand, they go stale; drop this and the table once Google is connected.
+async function readSnapshot(): Promise<{ stats: ApplicationStats; asOf: string } | null> {
   try {
-    return JSON.parse(raw) as Snapshot;
+    const [row] = await db.select().from(applicationSnapshot).limit(1);
+    return row ? { stats: JSON.parse(row.statsJson) as ApplicationStats, asOf: row.asOf } : null;
   } catch (err) {
-    console.error("[apply] APPLICATIONS_SNAPSHOT is not valid JSON:", err);
+    console.error("[apply] reading the snapshot failed:", err);
     return null;
   }
 }
@@ -49,7 +48,7 @@ export default async function ApplyPage() {
   if (!session) redirect("/api/auth/discord?returnTo=%2Fapply");
 
   const result = await loadStats(session.userId);
-  const snapshot = "error" in result ? readSnapshot() : null;
+  const snapshot = "error" in result ? await readSnapshot() : null;
 
   return (
     <main>
@@ -70,7 +69,7 @@ export default async function ApplyPage() {
       {"stats" in result ? (
         <Stats stats={result.stats} />
       ) : snapshot ? (
-        <Stats stats={snapshot} />
+        <Stats stats={snapshot.stats} />
       ) : (
         <p className="dash-banner dash-banner--err" role="alert">
           {result.error === "google" ? (
