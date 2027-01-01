@@ -8,6 +8,7 @@ import {
 import { isDoubled, maxBet, owesAnswer, wrongBetCost, type Action, type Duel, type GameEvent, type View } from "@/lib/uno/engine";
 import { minigameChanges } from "@/lib/uno/deal";
 import {
+  afterPremoves,
   bidOf,
   boxLines,
   CHAIN_SIZE,
@@ -21,6 +22,7 @@ import {
   GOMOKU_SIZE,
   hopRows,
   isParty,
+  isPieceGame,
   legalMoves,
   LIAR_CALL,
   liarBid,
@@ -32,6 +34,7 @@ import {
   packMove,
   penaltyFor,
   placePenalty,
+  premoveChoices,
   type Board,
   type GameCard,
   type Side,
@@ -72,11 +75,88 @@ type BoardProps = {
   board: Board;
   /** The side of the viewer, or -1. */
   side: number;
-  /** Legal moves while it is the viewer's turn, else none. */
+  /** Legal moves while it is the viewer's turn, else what they can premove. */
   moves: number[];
+  /** Plays the move, or adds it to the premoves while someone else moves. */
   onMove: (move: number) => void;
+  /** Moves that wait for the viewer's next turns, in order. */
+  premoves: number[];
+  /** Whether a move now is a premove. */
+  waiting: boolean;
+  /** Drops this premove and all after it. */
+  onCancel: (index: number) => void;
   nameOf: (side: Side) => React.ReactNode;
 };
+
+type Plan = {
+  moves: number[];
+  /** How many moves the board had when the first of these was sent. Until the board moves on, it is still on its way. */
+  sent: number | null;
+  /** The dice in the game back then. Plans for Liar's Dice end with their round. */
+  dice: number;
+};
+const NO_PLAN: Plan = { moves: [], sent: null, dice: 0 };
+
+/** Tapping the same spot again adds another premove in these games. In the others it takes the premove back. */
+const REPEATS: readonly GameCard[] = ["connect4", "chain", "rps", "liar"];
+
+/**
+ * Lets a player plan any number of moves while others move. Each turn plays the first one.
+ * If that one is not legal by then, the whole plan is dropped, because the rest was built on it.
+ */
+function usePremoves(kind: GameCard, board: Board, side: number, legal: number[], send: (move: number) => void) {
+  const [plan, setPlan] = useState(NO_PLAN);
+  const dice = board.dice.flat().length;
+  const current = plan.dice === dice;
+  const landed = plan.sent !== null && board.moves > plan.sent;
+  const premoves = !current ? [] : landed ? plan.moves.slice(1) : plan.moves;
+  const sent = current && !landed ? plan.sent : null;
+  const myMove = legal.length > 0;
+  const waiting = !myMove && side !== -1 && board.result === null && board.places[side] === null;
+
+  useEffect(() => {
+    if (!myMove || premoves.length === 0) return;
+    const timer = setTimeout(() => {
+      // It is still our turn after a move was sent, so that move failed.
+      if (sent !== null || !legal.includes(premoves[0])) return setPlan(NO_PLAN);
+      setPlan({ moves: premoves, sent: board.moves, dice });
+      send(premoves[0]);
+    });
+    return () => clearTimeout(timer);
+  });
+
+  /** The first premove stays when it is on its way already. */
+  const onCancel = (index: number) => setPlan({ moves: premoves.slice(0, Math.max(index, sent === null ? 0 : 1)), sent, dice });
+
+  return {
+    premoves,
+    waiting,
+    onCancel,
+    /** How many of them can still be taken back. */
+    open: premoves.length - (sent === null ? 0 : 1),
+    moves: waiting ? premoveChoices(kind, board, side, premoves) : legal,
+    board: premoves.length > 0 ? { ...board, cells: afterPremoves(kind, board, side, premoves).cells } : board,
+    onMove: (move: number) => {
+      if (!waiting) {
+        setPlan({ moves: [move], sent: board.moves, dice });
+        send(move);
+        return;
+      }
+      playCues(["tap"]);
+      const index = REPEATS.includes(kind) || isPieceGame(kind) ? -1 : premoves.indexOf(move);
+      if (index === -1) setPlan({ moves: [...premoves, move], sent, dice });
+      else onCancel(index);
+    },
+  };
+}
+
+/** The places of a spot in the premoves, from 1. */
+const turnsAt = (premoves: number[], move: number) => premoves.flatMap((other, i) => (other === move ? [i + 1] : []));
+
+/** Marks a spot with its places in the premoves. */
+function PremoveMark({ turns }: { turns: number[] }) {
+  return turns.length > 0 && <span className={styles.premove} aria-hidden="true">{turns.join(" ")}</span>;
+}
 
 /**
  * One tappable spot. It is never really disabled, so the keyboard keeps its place on the board between turns.
@@ -86,6 +166,7 @@ function Cell({
   on,
   onTap,
   className = styles.cell,
+  premoves = [],
   children,
   ...data
 }: {
@@ -94,6 +175,8 @@ function Cell({
   on: boolean;
   onTap: () => void;
   className?: string;
+  /** Its places in the premoves. */
+  premoves?: number[];
   children?: React.ReactNode;
   "data-last"?: boolean;
   "data-won"?: boolean;
@@ -109,57 +192,49 @@ function Cell({
   "aria-pressed"?: boolean;
 }) {
   return (
-    <button type="button" className={className} aria-label={label} aria-disabled={!on} onClick={() => on && onTap()} {...data}>
+    <button
+      type="button"
+      className={className}
+      aria-label={premoves.length > 0 ? `${label}, premove ${premoves.join(" and ")}` : label}
+      aria-disabled={!on}
+      onClick={() => on && onTap()}
+      data-queued={premoves.length > 0}
+      {...data}
+    >
       {children}
+      <PremoveMark turns={premoves} />
     </button>
   );
 }
 
 /**
  * Moving pieces from cell to cell: tap a piece and its target, or drag it there.
- * While someone else moves, the same gestures queue one move that is played as soon as it is legal and dropped otherwise.
+ * While someone else moves, the same gestures add premoves. Tapping where one starts takes it back.
  */
-function usePieces({ board, moves, onMove }: BoardProps, owns: (cell: number) => boolean) {
+function usePieces({ board, moves, onMove, premoves, waiting, onCancel }: BoardProps, owns: (cell: number) => boolean) {
   const [picked, setPicked] = useState<number | null>(null);
-  const [queued, setQueued] = useState<number | null>(null);
   const drag = useRef<{ id: number; from: number; x: number; y: number; piece: HTMLElement; moved: boolean } | null>(null);
   const dropped = useRef(false);
 
-  const myMove = moves.length > 0;
-  const waiting = !myMove && board.result === null;
   const ends = moves.map(moveEnds);
+  const planned = premoves.map(moveEnds);
   const canPick = (cell: number) => owns(cell) && (waiting || ends.some(([from]) => from === cell));
   // A piece that has to keep capturing is picked already.
-  const from = myMove && board.forced !== null ? board.forced : picked;
+  const from = !waiting && board.forced !== null ? board.forced : picked;
   const active = from !== null && canPick(from) ? from : null;
   const isTarget = (cell: number) => active !== null && ends.some(([start, end]) => start === active && end === cell);
-
-  useEffect(() => {
-    if (queued === null || !myMove) return;
-    const timer = setTimeout(() => {
-      setQueued(null);
-      if (moves.includes(queued)) onMove(queued);
-    });
-    return () => clearTimeout(timer);
-  });
 
   function move(start: number, end: number) {
     const next = packMove(start, end);
     setPicked(null);
-    if (moves.includes(next)) {
-      onMove(next);
-    } else if (waiting) {
-      playCues(["tap"]);
-      setQueued(next);
-    }
+    if (waiting || moves.includes(next)) onMove(next);
   }
 
   function tap(cell: number) {
     if (active !== null && active !== cell && (waiting ? !owns(cell) : isTarget(cell))) {
       move(active, cell);
-    } else if (queued !== null && moveEnds(queued)[0] === cell) {
-      setQueued(null);
-      setPicked(null);
+    } else if (waiting && !owns(cell) && planned.some(([start]) => start === cell)) {
+      onCancel(planned.findLastIndex(([start]) => start === cell));
     } else {
       playCues(["tap"]);
       setPicked(canPick(cell) && active !== cell ? cell : null);
@@ -184,12 +259,13 @@ function usePieces({ board, moves, onMove }: BoardProps, owns: (cell: number) =>
 
   return {
     cellProps: (cell: number) => ({
-      on: canPick(cell) || isTarget(cell) || (waiting && active !== null),
+      on: canPick(cell) || isTarget(cell) || (waiting && (active !== null || planned.some(([start]) => start === cell))),
       onTap: () => tap(cell),
       "data-cell": cell,
       "data-own": canPick(cell),
       "data-target": isTarget(cell),
-      "data-queued": queued !== null && moveEnds(queued).includes(cell),
+      premoves: planned.flatMap(([, end], i) => (end === cell ? [i + 1] : [])),
+      "data-queued": planned.some((spots) => spots.includes(cell)),
       "aria-pressed": canPick(cell) ? active === cell : undefined,
     }),
     boardProps: {
@@ -236,26 +312,33 @@ function usePieces({ board, moves, onMove }: BoardProps, owns: (cell: number) =>
 const ownerName = (owner: number | null | undefined) =>
   owner == null ? "empty" : `${owner % 2 === 0 ? "disc" : "ring"}${owner >= 2 ? " king" : ""}`;
 
-function ConnectBoard({ board, moves, onMove }: BoardProps) {
+function ConnectBoard({ board, moves, onMove, premoves }: BoardProps) {
   const rows = board.cells.length / CONNECT_COLUMNS;
   return (
     <div className={styles.board} data-kind="connect4">
       {Array.from({ length: CONNECT_COLUMNS }, (_, column) => {
         const cells = Array.from({ length: rows }, (_, row) => row * CONNECT_COLUMNS + column);
         const held = cells.map((cell) => board.cells[cell]).filter((owner) => owner !== null);
+        const turns = turnsAt(premoves, column);
+        // The first one falls to the lowest free hole, and the next ones land on top.
+        const lowest = cells.length - held.length - 1;
         return (
           <Cell
             key={column}
             className={styles.column}
-            label={`Column ${column + 1}, from the top: ${held.map(ownerName).join(", ") || "empty"}`}
+            label={`Column ${column + 1}, from the top: ${held.map(ownerName).join(", ") || "empty"}${turns.length > 0 ? `, premove ${turns.join(" and ")}` : ""}`}
             on={moves.includes(column)}
             onTap={() => onMove(column)}
           >
-            {cells.map((cell) => (
-              <span key={cell} className={styles.hole} data-last={board.last === cell} data-won={board.line.includes(cell)}>
-                {board.cells[cell] !== null && <Piece side={board.cells[cell]} />}
-              </span>
-            ))}
+            {cells.map((cell, row) => {
+              const turn = turns.slice(Math.max(0, lowest - row), lowest - row + 1);
+              return (
+                <span key={cell} className={styles.hole} data-last={board.last === cell} data-won={board.line.includes(cell)} data-queued={turn.length > 0}>
+                  {board.cells[cell] !== null && <Piece side={board.cells[cell]} />}
+                  <PremoveMark turns={turn} />
+                </span>
+              );
+            })}
           </Cell>
         );
       })}
@@ -263,7 +346,7 @@ function ConnectBoard({ board, moves, onMove }: BoardProps) {
   );
 }
 
-function GomokuBoard({ board, moves, onMove }: BoardProps) {
+function GomokuBoard({ board, moves, onMove, premoves }: BoardProps) {
   return (
     <div className={styles.board} data-kind="gomoku">
       {board.cells.map((owner, cell) => (
@@ -272,6 +355,7 @@ function GomokuBoard({ board, moves, onMove }: BoardProps) {
           label={`Row ${Math.floor(cell / GOMOKU_SIZE) + 1}, column ${(cell % GOMOKU_SIZE) + 1}, ${ownerName(owner)}`}
           on={moves.includes(cell)}
           onTap={() => onMove(cell)}
+          premoves={turnsAt(premoves, cell)}
           data-last={board.last === cell}
           data-won={board.line.includes(cell)}
         >
@@ -282,7 +366,7 @@ function GomokuBoard({ board, moves, onMove }: BoardProps) {
   );
 }
 
-function UltimateBoard({ board, moves, onMove }: BoardProps) {
+function UltimateBoard({ board, moves, onMove, premoves }: BoardProps) {
   return (
     <div className={styles.board} data-kind="ultimate">
       {board.boxes.map((owner, box) => {
@@ -295,6 +379,7 @@ function UltimateBoard({ board, moves, onMove }: BoardProps) {
                 label={`Board ${box + 1}, cell ${i + 1}, ${ownerName(mark)}`}
                 on={moves.includes(box * 9 + i)}
                 onTap={() => onMove(box * 9 + i)}
+                premoves={turnsAt(premoves, box * 9 + i)}
                 data-last={board.last === box * 9 + i}
               >
                 {mark !== null && <Piece side={mark} />}
@@ -312,7 +397,7 @@ function UltimateBoard({ board, moves, onMove }: BoardProps) {
   );
 }
 
-function DotsBoard({ board, moves, onMove }: BoardProps) {
+function DotsBoard({ board, moves, onMove, premoves }: BoardProps) {
   const track = DOTS_SIZE * 2 + 1;
   return (
     <div className={styles.board} data-kind="dots">
@@ -339,6 +424,7 @@ function DotsBoard({ board, moves, onMove }: BoardProps) {
             label={`${flat ? "Horizontal" : "Vertical"} line, row ${Math.floor(y / 2) + 1}, column ${Math.floor(x / 2) + 1}, ${owner === null ? "free" : "drawn"}`}
             on={moves.includes(line)}
             onTap={() => onMove(line)}
+            premoves={turnsAt(premoves, line)}
             data-upright={!flat}
             style={owner === null ? undefined : ({ "--line": `var(--side-${owner})` } as CSSProperties)}
             data-last={board.last === line}
@@ -447,7 +533,7 @@ function HopBoard({ kind, ...props }: BoardProps & { kind: "diamond" | "star" })
 const DiamondBoard = (props: BoardProps) => <HopBoard kind="diamond" {...props} />;
 const StarBoard = (props: BoardProps) => <HopBoard kind="star" {...props} />;
 
-function ChainBoard({ board, moves, onMove }: BoardProps) {
+function ChainBoard({ board, moves, onMove, premoves }: BoardProps) {
   return (
     <div className={styles.board} data-kind="chain">
       {board.cells.map((held, cell) => {
@@ -458,6 +544,7 @@ function ChainBoard({ board, moves, onMove }: BoardProps) {
             label={`Row ${Math.floor(cell / CHAIN_SIZE) + 1}, column ${(cell % CHAIN_SIZE) + 1}, ${orbs === 0 ? "empty" : `${orbs} of player ${owner + 1}`}`}
             on={moves.includes(cell)}
             onTap={() => onMove(cell)}
+            premoves={turnsAt(premoves, cell)}
             data-last={board.last === cell}
           >
             {orbs > 0 && (
@@ -477,11 +564,11 @@ function Die({ face, hit = false }: { face: number; hit?: boolean }) {
   return <Icon className={styles.die} data-hit={hit} role="img" aria-label={face === -1 ? "hidden die" : String(face + 1)} />;
 }
 
-function LiarBoard({ board, side, moves, onMove, nameOf }: BoardProps) {
+function LiarBoard({ board, side, moves, onMove, nameOf, premoves }: BoardProps) {
   const [picked, setPicked] = useState(0);
   const { dice, bid, call } = board;
   const canBid = (move: number) => moves.includes(move) && move !== LIAR_CALL;
-  const lowest = bid ? bid.move + 1 : liarBid(1, 0);
+  const lowest = moves.find((move) => move !== LIAR_CALL) ?? (bid ? bid.move + 1 : liarBid(1, 0));
   const choice = canBid(picked) ? picked : lowest;
   const { count, face } = bidOf(choice);
   const showBid = (move: number) => (
@@ -509,6 +596,9 @@ function LiarBoard({ board, side, moves, onMove, nameOf }: BoardProps) {
         </ul>
       )}
       {bid && <p role="status">{nameOf(bid.side)} bids {showBid(bid.move)}</p>}
+      {premoves.length > 0 && (
+        <p>You plan {premoves.map((move, i) => <span key={i}>{i > 0 && ", then "}{move === LIAR_CALL ? "Liar!" : showBid(move)}</span>)}</p>
+      )}
       {side !== -1 && board.places[side] === null && board.result === null && (
         <>
           <div className={styles.faces} role="group" aria-label="Your bid">
@@ -544,7 +634,7 @@ function LiarBoard({ board, side, moves, onMove, nameOf }: BoardProps) {
   );
 }
 
-function RpsBoard({ board, side, moves, onMove }: BoardProps) {
+function RpsBoard({ board, side, moves, onMove, premoves }: BoardProps) {
   const score = (of: Side) => board.boxes.filter((round) => round === of).length;
   return (
     <div className={styles.rps}>
@@ -564,6 +654,7 @@ function RpsBoard({ board, side, moves, onMove }: BoardProps) {
           {PICKS.map(({ name, Icon }, pick) => (
             <button key={name} type="button" className={styles.btn} data-tone="blue" disabled={!moves.includes(pick)} onClick={() => onMove(pick)}>
               <Icon aria-hidden="true" /> {name}
+              <PremoveMark turns={turnsAt(premoves, pick)} />
             </button>
           ))}
         </div>
@@ -735,6 +826,11 @@ export function Minigame({
   const doubled = isDoubled(duel);
   const penalty = penaltyFor(board.moves, doubled);
   const myMove = !intro && view.turn === view.seat;
+  const side = seats.indexOf(view.seat);
+  const { open, ...boardProps } = usePremoves(kind, board, side, myMove && !busy ? legalMoves(kind, board) : [], (cell) => {
+    playCues(["tap"]);
+    onAction({ type: "move", cell });
+  });
   const named = (seat: number) => <PlayerName color={colorOf(seat)}>{nameOf(seat)}</PlayerName>;
   const bets = intro ? [] : duel.bets.flatMap((bet, seat) => (bet && bet.on !== null ? [{ ...bet, on: bet.on, seat }] : []));
   const draws = (seat: number, count: number) => <>{named(seat)} {seat === view.seat ? "draw" : "draws"} {count}</>;
@@ -762,17 +858,19 @@ export function Minigame({
         <>
           <div className={styles.arena}>
             <BoardView
-              board={board}
-              side={seats.indexOf(view.seat)}
-              moves={myMove && !busy ? legalMoves(kind, board) : []}
-              onMove={(cell) => {
-                playCues(["tap"]);
-                onAction({ type: "move", cell });
-              }}
-              nameOf={(side) => named(seats[side])}
+              {...boardProps}
+              side={side}
+              nameOf={(of) => named(seats[of])}
             />
             <Versus duel={duel} seat={view.seat} clocks={clocks} nameOf={named} />
           </div>
+          {side !== -1 && (
+            <div className={styles.premoves} data-empty={open === 0}>
+              <p role="status">{open > 0 && `${open} ${open === 1 ? "premove" : "premoves"}`}</p>
+              <button type="button" className={styles.btn} disabled={open === 0} onClick={() => boardProps.onCancel(boardProps.premoves.length - 1)}>Undo</button>
+              <button type="button" className={styles.btn} disabled={open === 0} onClick={() => boardProps.onCancel(0)}>Clear</button>
+            </div>
+          )}
           {party ? (
             <p className={styles.note}>Last place draws {placePenalty(board.moves, seats.length - 1, seats.length)} so far. Longer games cost more.</p>
           ) : (
@@ -819,7 +917,7 @@ export function MinigameResult({
     <section className={`${styles.panel} ${styles.duel}`} data-kind={kind} aria-label="Minigame result" style={sideColors(end.duel, colorOf)}>
       <h2>{title}!</h2>
       <div className={styles.arena}>
-        <BoardView board={board} side={seats.indexOf(seat)} moves={[]} onMove={() => {}} nameOf={(side) => named(seats[side])} />
+        <BoardView board={board} side={seats.indexOf(seat)} moves={[]} onMove={() => {}} premoves={[]} waiting={false} onCancel={() => {}} nameOf={(side) => named(seats[side])} />
         <Versus duel={end.duel} seat={seat} clocks={null} nameOf={named} />
       </div>
       <p>

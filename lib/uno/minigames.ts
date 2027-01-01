@@ -673,3 +673,49 @@ export function playMove(kind: GameCard, board: Board, move: number, rng: () => 
 export function copyBoard(board: Board): Board {
   return { ...board, cells: [...board.cells], boxes: [...board.boxes], places: [...board.places] };
 }
+
+// ─── Premoves ────────────────────────────────────────────────────────────────
+
+/** Games where a move takes a piece from one cell to another. In the others it fills a cell or makes a choice. */
+export function isPieceGame(kind: GameCard): boolean {
+  return kind === "checkers" || kind === "chess" || isHopGame(kind);
+}
+
+/** The board once a side has made its premoves, if everyone else stood still. Only pieces are moved ahead. */
+export function afterPremoves(kind: GameCard, board: Board, side: Side, premoves: number[]): Board {
+  const next = copyBoard(board);
+  const toMove = () => Object.assign(next, { mover: side, forced: null, result: null, places: [...board.places] });
+  toMove();
+  if (!isPieceGame(kind)) return next;
+  for (const move of premoves) {
+    const [from, to] = moveEnds(move);
+    const held = next.cells[from];
+    // A piece that was captured takes the rest of the plan with it.
+    if (held === null || (isHopGame(kind) ? held : held % 2) !== side) break;
+    if (legalMoves(kind, next).includes(move)) {
+      playMove(kind, next, move);
+      toMove();
+    } else {
+      next.cells[to] = held;
+      next.cells[from] = null;
+    }
+  }
+  return next;
+}
+
+/** What a side can sensibly add to its premoves. Whether a move is legal only shows when its turn comes. */
+export function premoveChoices(kind: GameCard, board: Board, side: Side, premoves: number[]): number[] {
+  const next = afterPremoves(kind, board, side, premoves);
+  if (kind === "liar") {
+    const last = premoves.at(-1);
+    // A call ends the round, and nobody can plan for dice they have not seen.
+    if (last === LIAR_CALL) return [];
+    if (last !== undefined) next.bid = { move: last, side };
+  }
+  const moves = legalMoves(kind, next);
+  if (kind !== "connect4") return moves;
+  return moves.filter((column) => {
+    const free = board.cells.filter((owner, cell) => owner === null && cell % CONNECT_COLUMNS === column).length;
+    return premoves.filter((move) => move === column).length < free;
+  });
+}

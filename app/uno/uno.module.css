@@ -1532,6 +1532,7 @@
 
 .cell,
 .hole {
+  position: relative;
   display: grid;
   aspect-ratio: 1;
   place-items: center;
@@ -1560,15 +1561,51 @@
 .board[data-kind="checkers"] .cell[data-dark] { background: var(--panel-deep); }
 .board[data-kind="chess"] .cell { background: #46585f; }
 .board[data-kind="chess"] .cell[data-light="true"] { background: #7d8e94; }
-.board .cell[data-check="true"] { background: #a33035; }
+.board[data-kind] .cell[data-check="true"] { background: #a33035; }
 .board[data-kind="checkers"] .cell[data-own="true"][aria-pressed="false"]:not([data-queued="true"]) { box-shadow: inset 0 0 0 2px rgb(255 201 74 / 0.45); }
-.board .cell[aria-pressed="true"],
+.board[data-kind] .cell[aria-pressed="true"],
 .hops .hole[aria-pressed="true"] { background: #7a5d14; }
 .board .cell[data-target="true"],
 .hops .hole[data-target="true"] { box-shadow: inset 0 0 0 3px var(--gold); }
-/* A queued move waits in its own color, unlike anything that has happened. */
-.board .cell[data-queued="true"],
-.hops .hole[data-queued="true"] { background: #2c5f9e; }
+/* Premoves have their own color, unlike anything that has happened. */
+.board[data-kind] .cell[data-queued="true"],
+.board[data-kind] .hole[data-queued="true"],
+.hops .hole[data-queued="true"] { background: #2f7fe0; }
+
+/* The place of a spot in the premoves. */
+.premove {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  z-index: 2;
+  min-width: 1rem;
+  padding: 0 0.15rem;
+  border-radius: 0.3rem;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1rem;
+  text-align: center;
+  text-shadow: none;
+  pointer-events: none;
+}
+
+/* Always as tall, so the first premove does not move the board. */
+.premoves {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
+.premoves[data-empty="true"] {
+  visibility: hidden;
+}
+
+.premoves .btn {
+  min-height: 2.75rem;
+  font-size: 1.15rem;
+}
 
 /* Chinese Checkers: centered rows put every hole between two of the next row. */
 .hops {
@@ -1749,6 +1786,7 @@
 /* A thin line in the middle of a strip that is wide enough to tap. */
 .edge {
   --line: #52666d;
+  position: relative;
   min-height: 1.5rem;
   background: linear-gradient(var(--line), var(--line)) center / 100% 0.35rem no-repeat;
 }
@@ -1757,6 +1795,8 @@
   background-size: 0.35rem 100%;
 }
 
+.edge[data-queued="true"] { --line: #2f7fe0; }
+.edge .premove { inset: 0; margin: auto; width: fit-content; height: fit-content; }
 .board .edge[data-last="true"] { background-size: 100% 0.6rem; box-shadow: none; }
 .board .edge[data-last="true"][data-upright="true"] { background-size: 0.6rem 100%; }
 
@@ -1805,6 +1845,7 @@
 }
 
 .picks .btn {
+  position: relative;
   flex-direction: column;
   gap: var(--s-1);
   padding-inline: 2px;

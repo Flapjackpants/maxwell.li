@@ -17,7 +17,9 @@ import {
   turnActions,
   viewFor,
 } from "../lib/uno/engine.ts";
-import { GAME_CARDS, isParty, liarBid, LIAR_CALL, newBoard, playMove } from "../lib/uno/minigames.ts";
+import {
+  afterPremoves, GAME_CARDS, isParty, legalMoves, liarBid, LIAR_CALL, newBoard, packMove, playMove, premoveChoices,
+} from "../lib/uno/minigames.ts";
 import { botAction, chooseAction, chooseMove, introAction, quickAction, sampleOdds } from "../lib/uno/bot.ts";
 import { cardCues, cuesFor } from "../lib/uno/cues.ts";
 import { dealFor } from "../lib/uno/deal.ts";
@@ -1479,6 +1481,59 @@ test("queue games never hold game cards", () => {
   const view = joinQueue({ size: 2, ruleset: "party", token: "qg", member: account("qg") }, Date.now());
   assert.ok(GAME_CARDS.every((card) => view.rules[card] === false));
   assert.equal(view.rules.wildTen, true);
+});
+
+test("the star card uses the small board when only two players are left", () => {
+  const pair = duel("star", [3, 3]);
+  assert.equal(pair.duel.kind, "diamond");
+  assert.deepEqual(pair.log.at(-1), { type: "duel", seat: 0, target: 1, kind: "diamond" });
+  assert.equal(duel("star", [3, 3, 3]).duel.kind, "star");
+  const left = setup({ hands: [["star", "red 1", "red 2"], filler(3, "blue"), filler(3, "green")], rules: GAMES_ON });
+  removePlayer(left, 1, seeded(1));
+  assert.equal(play(left, 0, 0, { color: "red" }), null);
+  assert.equal(left.duel.kind, "diamond");
+  assert.deepEqual(left.duel.seats, [2, 0]);
+});
+
+test("premoves move pieces ahead by the rules and leave the real board alone", () => {
+  for (const kind of ["checkers", "chess", "diamond", "star"]) {
+    const board = newBoard(kind, 2);
+    const before = structuredClone(board);
+    const plan = [];
+    // Side 1 plans while side 0 is to move.
+    for (let i = 0; i < 4; i += 1) plan.push(premoveChoices(kind, board, 1, plan)[0]);
+    assert.ok(plan.every(Number.isInteger), kind);
+    assert.notDeepEqual(afterPremoves(kind, board, 1, plan).cells, before.cells);
+    assert.deepEqual(board, before, kind);
+  }
+
+  const board = newBoard("checkers");
+  board.cells.fill(null);
+  board.cells[20] = 0;
+  board.cells[15] = 1;
+  board.cells[35] = 1;
+  const jump = packMove(20, 10);
+  const after = afterPremoves("checkers", board, 0, [jump, packMove(10, 5)]).cells;
+  assert.equal(after[15], null, "a jump captures");
+  assert.equal(after[5], 2, "and the same piece goes on to become a king");
+  const odd = afterPremoves("checkers", board, 0, [packMove(20, 8)]).cells;
+  assert.deepEqual([odd[20], odd[8], odd[15]], [null, 0, 1], "a move that is not legal yet only moves the piece");
+  assert.deepEqual(afterPremoves("checkers", board, 0, [packMove(35, 28)]).cells, board.cells, "only your own pieces move");
+});
+
+test("every minigame offers premoves that fit what is planned already", () => {
+  for (const kind of GAME_CARDS) {
+    const board = newBoard(kind, 2, seeded(5));
+    assert.ok(premoveChoices(kind, board, 1, []).length > 0, kind);
+    assert.ok(legalMoves(kind, board).length > 0, kind);
+  }
+  const connect = newBoard("connect4");
+  assert.ok(premoveChoices("connect4", connect, 1, Array(5).fill(3)).includes(3));
+  assert.ok(!premoveChoices("connect4", connect, 1, Array(6).fill(3)).includes(3), "a column holds six");
+  const liar = newBoard("liar", 2, seeded(5));
+  const bids = premoveChoices("liar", liar, 1, [liarBid(2, 3)]);
+  assert.equal(Math.min(...bids.filter((bid) => bid !== LIAR_CALL)), liarBid(2, 3) + 1);
+  assert.deepEqual(premoveChoices("liar", liar, 1, [LIAR_CALL]), []);
 });
 
 test("sounds of a minigame: its start, the rival's moves and its end", () => {
