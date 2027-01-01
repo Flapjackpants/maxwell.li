@@ -1,6 +1,6 @@
-import { ArrowLeftRight, Ban, CircleDot, CircleOff, Crown, Dices, Ellipsis, Grid3x3, Handshake, Layers, Scissors, Shuffle, SquareDashed } from "lucide-react";
+import { ArrowLeftRight, Ban, CircleDot, ChessKnight, CircleOff, Crown, Diamond, Dice5, Dices, Ellipsis, Grid3x3, Handshake, Hexagon, Layers, Orbit, Scissors, Shuffle, SquareDashed } from "lucide-react";
 import { cardOf, type Color, type Value } from "@/lib/uno/engine";
-import type { GameCard } from "@/lib/uno/minigames";
+import { isParty, type GameCard } from "@/lib/uno/minigames";
 import styles from "./uno.module.css";
 
 export const COLOR_NAMES: Record<Color, string> = {
@@ -17,6 +17,11 @@ export const GAME_NAMES: Record<GameCard, string> = {
   dots: "Dots and Boxes",
   rps: "Rock Paper Scissors",
   checkers: "Mini Checkers",
+  diamond: "Chinese Checkers",
+  chess: "Mini Chess",
+  chain: "Chain Reaction",
+  liar: "Liar’s Dice",
+  star: "Chinese Checkers Star",
 };
 
 /** How to play each minigame. */
@@ -24,10 +29,20 @@ export const GAME_HELP: Record<GameCard, string> = {
   connect4: "Drop discs into columns. First to line up 4 in any direction wins.",
   ultimate: "Win three small boards in a row. The cell you pick decides which board your opponent plays in next.",
   gomoku: "Take turns placing stones. First to line up 5 in any direction wins.",
-  dots: "Draw one line at a time. Closing a box scores it and gives you another move. Most boxes wins.",
+  dots: "The whole table plays. Draw one line at a time. Closing a box scores it and gives you another move. Most boxes wins.",
   rps: "Rock beats scissors, scissors beats paper, paper beats rock. First to win 3 rounds.",
   checkers:
     "Move diagonally and jump to capture. You must capture when you can. Reach the far side for a king, which also moves backward. Take every piece or leave no moves to win. After 40 moves, more pieces wins.",
+  diamond:
+    "Step to a free hole next to you, or hop over any piece and keep hopping. Nothing gets captured. First to fill most of the opposite corner wins. After 60 moves, whoever is closer wins.",
+  chess:
+    "Chess on a 5 by 5 board. Pawns always move one step and become queens, and there is no castling. Checkmate wins and stalemate ties. After 40 moves, more piece value wins.",
+  chain:
+    "The whole table plays. Add an orb to a free cell or one of yours. A cell with as many orbs as neighbors bursts into them and takes them over. Lose every orb and you are out.",
+  liar:
+    "The whole table plays. Everyone hides 3 dice. Bid how many dice of one face there are in total, always higher than the last bid, or call the bid a lie. Whoever is wrong loses a die. Last with dice wins.",
+  star:
+    "The whole table plays. Step to a free hole next to you, or hop over any piece and keep hopping. First to fill most of the opposite corner wins. Everyone else is ranked by how close they are, also after 30 moves each.",
 };
 
 const VALUE_NAMES: Partial<Record<Value, string>> = {
@@ -60,7 +75,9 @@ export const CARD_HELP: Partial<Record<Value, string>> = {
   ...Object.fromEntries(
     Object.entries(GAME_HELP).map(([kind, help]) => [
       kind,
-      `Pick the next color and challenge a player. The loser draws, and you would draw only half. ${help}`,
+      isParty(kind)
+        ? `Pick the next color and start a minigame. The longer it runs and the worse your place, the more you draw. ${help}`
+        : `Pick the next color and challenge a player. The loser draws, and you would draw only half. ${help}`,
     ]),
   ),
 };
@@ -89,6 +106,11 @@ function Symbol({ value }: { value: Value }) {
   if (value === "dots") return <SquareDashed />;
   if (value === "rps") return <Scissors />;
   if (value === "checkers") return <Crown />;
+  if (value === "diamond") return <Diamond />;
+  if (value === "chess") return <ChessKnight />;
+  if (value === "chain") return <Orbit />;
+  if (value === "liar") return <Dice5 />;
+  if (value === "star") return <Hexagon />;
   if (value === "wild") return "★";
   return value;
 }

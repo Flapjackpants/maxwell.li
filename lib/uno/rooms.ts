@@ -21,7 +21,7 @@ import {
   type Toggle,
   type View,
 } from "./engine.ts";
-import { INTRO_MS, MOVE_MS, RESERVE_MS } from "./limits.ts";
+import { CLOCK_MS, DEAL_MS, INTRO_MS, MOVE_MS } from "./limits.ts";
 import { GAME_CARDS } from "./minigames.ts";
 
 const AWAY_MS = 30_000;
@@ -78,6 +78,8 @@ type Player = {
   /** Secret cookie value. Never send it to anyone. Bots have none. */
   token: string;
   name: string;
+  /** The lowest number that nobody else in the room had. The client turns it into a color. */
+  color: number;
   account: { id: number; elo: number } | null;
   /** The rating a bot plays at, or null for a person. */
   botElo: number | null;
@@ -122,10 +124,12 @@ type Room = Settings & {
   game: Game | null;
   lastWinner: Player | null;
   intermissionEnds: number;
-  /** When the current turn last moved on. Bots and the turn timer count from here. */
+  /** When the current turn last moved on, or will once the cards are dealt. Bots and the turn timer count from here. */
   movedAt: number;
-  /** Extra time both duelists have left in the current minigame, in the order of its seats. */
-  reserves: [number, number];
+  /** How much of the log `movedAt` already takes into account. */
+  timedEvents: number;
+  /** By side, the time left in the current minigame when the current move began. */
+  clocks: number[];
   lastSeen: number;
 };
 
@@ -174,6 +178,7 @@ export type RoomView =
       hostSeat: number;
       players: {
         name: string;
+        color: number;
         wins: number;
         away: boolean;
         left: boolean;
@@ -184,15 +189,15 @@ export type RoomView =
       }[];
       spectators: number;
       /** Ids go up, so a client can tell what is new. */
-      chat: { id: number; name: string; mine: boolean; text: string }[];
+      chat: { id: number; name: string; color: number; mine: boolean; text: string }[];
       /** Who would play if the next round started now. */
       ready: number;
       queue: { ruleset: Ruleset; size: LobbySize } | null;
       /** Until the queue or the intermission ends. */
       secondsLeft: number;
       turnSecondsLeft: number | null;
-      /** What the player to move in a minigame has left once `turnSecondsLeft` is 0. */
-      reserveSecondsLeft: number | null;
+      /** By side, what everyone in the running minigame has left. */
+      clocks: number[] | null;
       game: View | null;
     });
 
@@ -250,9 +255,13 @@ function uniqueName(requested: string, players: Player[]): string {
 }
 
 function newPlayer(token: string, name: string, member: Member | null, players: Player[], now: number): Player {
+  const colors = new Set(players.map((player) => player.color));
+  let color = 0;
+  while (colors.has(color)) color += 1;
   return {
     token,
     name: uniqueName(member?.username ?? name, players),
+    color,
     account: member && { id: member.id, elo: member.elo },
     botElo: null,
     lastSeen: now,
@@ -291,7 +300,8 @@ function startGame(room: Room, now: number) {
   const winner = room.rules.winnerStarts && room.lastWinner ? room.players.indexOf(room.lastWinner) : -1;
   room.game = newGame(room.players.length, room.rules, Math.random, winner === -1 ? undefined : winner);
   room.stage = "playing";
-  room.movedAt = now;
+  room.movedAt = now + DEAL_MS;
+  room.timedEvents = room.game.log.length;
   for (const player of room.players) {
     player.vote = null;
     player.eloChange = null;
@@ -337,15 +347,23 @@ function rateForfeit(room: Room, player: Player) {
 // ─── Time ────────────────────────────────────────────────────────────────────
 
 /** Time for the current step before the room plays it, apart from bots and absent players. */
-function stepMs({ turnTimer, reserves }: Room, { duel }: Game): number {
-  if (duel) return duel.intro ? INTRO_MS : MOVE_MS + reserves[duel.board.mover];
+function stepMs({ turnTimer, clocks }: Room, { duel }: Game): number {
+  if (duel) return duel.intro ? INTRO_MS : clocks[duel.board.mover];
   return turnTimer ? TURN_MS : Infinity;
 }
 
-/** Starts the clock of the next step. */
+/** Starts the clock of the next step, after the deal if hands were just shuffled. */
 function restartClock(room: Room, at: number) {
-  room.movedAt = at;
-  if (room.game?.duel?.intro) room.reserves = [RESERVE_MS, RESERVE_MS];
+  const { log, duel } = room.game!;
+  const dealing = log.slice(room.timedEvents).some((event) => event.type === "shuffle");
+  room.movedAt = at + (dealing ? DEAL_MS : 0);
+  room.timedEvents = log.length;
+  if (duel?.intro) room.clocks = duel.seats.map(() => CLOCK_MS);
+}
+
+/** Takes the time of a minigame move off the clock of whoever made it, and adds the time every move earns. */
+function chargeMove(room: Room, side: number, spent: number) {
+  room.clocks[side] += MOVE_MS - Math.max(0, spent);
 }
 
 /** Ends the turn of a player who is not playing it: pays what is owed, draws, and keeps the card. */
@@ -367,14 +385,13 @@ function playBot(game: Game, elo: number) {
   if (game.exposed === seat) applyAction(game, seat, { type: "uno" });
 }
 
-/** Bots answer at once, but a bot in the minigame first waits for a person it plays against. */
+/** Bots answer at once, but a bot in the minigame first waits for the people it plays against. */
 function answerForBots(room: Room, game: Game) {
   const owes = (seat: number) => game.duel !== null && owesAnswer(game.duel, seat, game.hands[seat].length);
   room.players.forEach((player, seat) => {
     if (player.botElo === null || !owes(seat)) return;
     const { seats } = game.duel!;
-    const rival = seats.includes(seat) ? seats.find((other) => other !== seat)! : seat;
-    if (room.players[rival].botElo === null && owes(rival)) return;
+    if (seats.includes(seat) && seats.some((other) => room.players[other].botElo === null && owes(other))) return;
     applyAction(game, seat, introAction(viewFor(game, seat)));
   });
 }
@@ -400,12 +417,12 @@ function runTurns(room: Room, game: Game, now: number) {
     } else if (isAway(player, now)) {
       wait = ABSENT_TURN_MS;
     }
+    if (game.duel && !intro) wait = Math.min(wait, stepMs(room, game));
     if (catching) wait = BOT_CATCH_MS;
     const due = room.movedAt + wait;
     if (due > now) return;
 
-    // Only a player who let the clock run out gets here without being a bot or away.
-    if (game.duel && !intro && !catching) room.reserves[game.duel.board.mover] -= Math.max(0, wait - MOVE_MS);
+    if (game.duel && !intro && !catching) chargeMove(room, game.duel.board.mover, wait);
     if (catching) applyAction(game, pick(bots), { type: "catch" });
     else if (intro) endIntro(game);
     else if (player.botElo !== null) playBot(game, player.botElo);
@@ -575,7 +592,9 @@ function viewRoom(room: Room, token: string | undefined, now: number): RoomView 
   const { game, queue } = room;
   const running = room.stage === "playing" && game && (game.duel?.intro || room.players[game.turn].botElo === null);
   const stepEnds = running ? room.movedAt + stepMs(room, game) : Infinity;
-  const reserve = running && game.duel && !game.duel.intro ? room.reserves[game.duel.board.mover] : null;
+  // While the cards are dealt, the clock stands still.
+  const clockNow = Math.max(now, room.movedAt);
+  const duel = room.stage === "playing" && !game?.duel?.intro ? game?.duel : null;
   return {
     joined: true,
     version: room.version,
@@ -591,6 +610,7 @@ function viewRoom(room: Room, token: string | undefined, now: number): RoomView 
     hostSeat: host,
     players: room.players.map((player) => ({
       name: player.name,
+      color: player.color,
       wins: player.wins,
       away: isAway(player, now),
       left: player.left,
@@ -600,12 +620,14 @@ function viewRoom(room: Room, token: string | undefined, now: number): RoomView 
       eloChange: player.eloChange,
     })),
     spectators: room.spectators.length,
-    chat: room.chat.map(({ id, from, text }) => ({ id, name: from.name, mine: from === viewer, text })),
+    chat: room.chat.map(({ id, from, text }) => ({ id, name: from.name, color: from.color, mine: from === viewer, text })),
     ready: stayers(room, now).length,
     queue: queue && { ruleset: queue.ruleset, size: queue.size },
     secondsLeft: secondsUntil(queue ? queue.endsAt : room.intermissionEnds, now),
-    turnSecondsLeft: stepEnds === Infinity ? null : secondsUntil(stepEnds - (reserve ?? 0), now),
-    reserveSecondsLeft: reserve === null ? null : Math.min(Math.ceil(reserve / 1000), secondsUntil(stepEnds, now)),
+    turnSecondsLeft: stepEnds === Infinity ? null : secondsUntil(stepEnds, clockNow),
+    clocks: duel
+      ? room.clocks.map((left, side) => secondsUntil(left, side === duel.board.mover ? clockNow - room.movedAt : 0))
+      : null,
     game: game && viewFor(game, seat),
   };
 }
@@ -653,7 +675,8 @@ function openRoom(
     lastWinner: null,
     intermissionEnds: 0,
     movedAt: now,
-    reserves: [RESERVE_MS, RESERVE_MS],
+    timedEvents: 0,
+    clocks: [],
     lastSeen: now,
   };
   store.rooms.set(code, opened);
@@ -887,12 +910,12 @@ export function actInRoom(
       const mover = room.game.duel?.board.mover;
       const problem = applyAction(room.game, seat, action);
       if (problem) throw new RoomError(409, problem);
-      if (action.type === "move") room.reserves[mover!] -= Math.max(0, now - room.movedAt - MOVE_MS);
+      if (action.type === "move") chargeMove(room, mover!, now - room.movedAt);
       if (!["uno", "catch", "ready", "bet"].includes(action.type)) restartClock(room, now);
     }
   }
   // The last answer starts the minigame, and a duelist who leaves ends it.
-  if (wasIntro !== room.game?.duel?.intro) restartClock(room, now);
+  if (room.game && wasIntro !== room.game.duel?.intro) restartClock(room, now);
   room.version += 1;
   settle(room, now);
   if (isEmpty(room)) store.rooms.delete(room.code);

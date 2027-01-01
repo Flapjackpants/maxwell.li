@@ -1,9 +1,12 @@
 import {
   GAME_CARDS,
   isGameCard,
+  isParty,
   legalMoves,
+  MAX_SIDES,
   newBoard,
   penaltyFor,
+  placePenalty,
   playMove,
   type Board,
   type GameCard,
@@ -120,6 +123,11 @@ export const DEFAULT_RULES: Rules = {
   dots: false,
   rps: false,
   checkers: false,
+  diamond: false,
+  chess: false,
+  chain: false,
+  liar: false,
+  star: false,
   handSize: 7,
 };
 
@@ -142,6 +150,8 @@ export function cardsInPlay(rules: Rules, decks: number): number[] {
   });
 }
 
+export type HandChange = { seat: number; change: number };
+
 export type GameEvent =
   | { type: "play"; seat: number; cards: number[]; color: Color }
   | { type: "draw"; seat: number; count: number }
@@ -154,26 +164,29 @@ export type GameEvent =
   | { type: "shuffle"; seat: number }
   | { type: "dump"; seat: number; count: number }
   | { type: "roulette"; seat: number; color: Color }
-  | { type: "duel"; seat: number; target: number; kind: GameCard }
+  /** `target` is null when the whole table plays. */
+  | { type: "duel"; seat: number; target: number | null; kind: GameCard }
   /** `winner` is null for a tie. `duel` is how it ended. */
   | { type: "duelEnd"; seat: number; winner: number | null; duel: Duel }
   /** How many cards each bettor gained, or lost when negative. */
-  | { type: "bets"; seat: number; changes: { seat: number; change: number }[] }
+  | { type: "bets"; seat: number; changes: HandChange[] }
+  /** What everyone below the first place drew after a minigame for the whole table. */
+  | { type: "places"; seat: number; changes: HandChange[] }
   | { type: "left"; seat: number };
 
 /** A bet on a seat. With `on` null it is a pass, or a bet that the viewer may not see yet. */
 export type Bet = { on: number | null; count: number };
 
-/** A minigame between two seats. While it runs, `turn` is the seat that moves in it. */
+/** A minigame. While it runs, `turn` is the seat that moves in it. */
 export type Duel = {
   kind: GameCard;
-  /** The challenged player, then the one who played the card. */
-  seats: [number, number];
+  /** By side: the challenged player, or several at once, then the one who played the card. */
+  seats: number[];
   board: Board;
   /** The rules are showing and bets are open. Nobody can move yet. */
   intro: boolean;
-  /** Whether each duelist wants to double the penalty. Null until they are ready. */
-  double: [boolean | null, boolean | null];
+  /** By side, whether they want to double the penalty. Null until they are ready. */
+  double: (boolean | null)[];
   /** By seat. Null for anyone who has not answered. */
   bets: (Bet | null)[];
 };
@@ -292,13 +305,14 @@ export function newGame(
   return game;
 }
 
-/** Hides the open pick of Rock Paper Scissors and, during the intro, what others bet. */
+/** Hides the open pick of Rock Paper Scissors, the dice of others and, during the intro, what others bet. */
 function duelFor(duel: Duel, seat: number): Duel {
   const { board, bets, intro, seats } = duel;
   const hideBet = (bet: Bet | null, i: number) => (intro && bet && i !== seat ? { on: null, count: 0 } : bet);
+  const dice = board.dice.map((own, side) => (seats[side] === seat ? own : own.map(() => -1)));
   return {
     ...duel,
-    board: seat === seats[0] ? board : { ...board, secret: null },
+    board: { ...board, dice, secret: seat === seats[0] ? board.secret : null },
     bets: bets.map(hideBet),
   };
 }
@@ -381,7 +395,7 @@ export function targetsFor(
   played = 1,
 ): number[] {
   const { value } = cardOf(card);
-  const aimed = value === "swap" || isGameCard(value) || (value === "7" && view.rules.sevenZero);
+  const aimed = value === "swap" || (isGameCard(value) && !isParty(value)) || (value === "7" && view.rules.sevenZero);
   if (!aimed || view.hand.length <= played) return [];
   return view.gone.flatMap((gone, seat) => (gone || seat === view.seat ? [] : [seat]));
 }
@@ -428,6 +442,15 @@ export function turnActions(view: View): TurnAction[] {
 
 function activeSeats(game: Game): number[] {
   return game.gone.flatMap((gone, seat) => (gone ? [] : [seat]));
+}
+
+/** Everyone else, in the order of their turns after this seat. */
+function nextSeats({ hands, gone, direction }: Game, seat: number): number[] {
+  const count = hands.length;
+  return hands
+    .slice(1)
+    .map((_, i) => (seat + direction * (i + 1) + count * 2) % count)
+    .filter((other) => !gone[other]);
 }
 
 function advance(game: Game, steps: number) {
@@ -556,7 +579,12 @@ export function wrongBetCost(count: number): number {
 export function owesAnswer(duel: Duel, seat: number, cards: number): boolean {
   const side = duel.seats.indexOf(seat);
   if (!duel.intro) return false;
-  return side === -1 ? duel.bets[seat] === null && maxBet(cards) > 0 : duel.double[side] === null;
+  if (side !== -1) return duel.double[side] === null;
+  return !isParty(duel.kind) && duel.bets[seat] === null && maxBet(cards) > 0;
+}
+
+export function isDoubled({ kind, double }: Duel): boolean {
+  return !isParty(kind) && double.every((wish) => wish === true);
 }
 
 function startWhenAnswered(game: Game, duel: Duel) {
@@ -574,6 +602,7 @@ function actInDuel(game: Game, duel: Duel, seat: number, action: Action, rng: Rn
       duel.double[side] = action.double;
     } else {
       const { on, count } = action;
+      if (isParty(kind)) return "There are no bets on this minigame.";
       if (side !== -1) return "You cannot bet on your own minigame.";
       if (duel.bets[seat]) return "You have bet already.";
       if (on === null) {
@@ -594,7 +623,7 @@ function actInDuel(game: Game, duel: Duel, seat: number, action: Action, rng: Rn
   if (action.type !== "move") return "Finish the minigame first.";
   if (!legalMoves(kind, board).includes(action.cell)) return "You cannot move there.";
   game.exposed = null;
-  playMove(kind, board, action.cell);
+  playMove(kind, board, action.cell, rng);
   if (board.result === null) game.turn = seats[board.mover];
   else endDuel(game, board.result, rng);
   return null;
@@ -602,7 +631,7 @@ function actInDuel(game: Game, duel: Duel, seat: number, action: Action, rng: Rn
 
 /** Cards from right bets go to the players who bet wrong, then the deck covers what is missing. */
 function settleBets(game: Game, { seats, bets }: Duel, winner: number, rng: Rng) {
-  const changes: { seat: number; change: number }[] = [];
+  const changes: HandChange[] = [];
   const pool: number[] = [];
   const placed = bets.flatMap((bet, seat) => (bet?.on != null && !game.gone[seat] ? [{ ...bet, seat }] : []));
   for (const { on, count, seat } of placed) {
@@ -628,21 +657,35 @@ function settleBets(game: Game, { seats, bets }: Duel, winner: number, rng: Rng)
   if (changes.length > 0) game.log.push({ type: "bets", seat: seats[1], changes });
 }
 
+/** Everyone below the first place draws: more for a worse place, and more after a longer game. */
+function settlePlaces(game: Game, { seats, board }: Duel, rng: Rng) {
+  const changes = seats
+    .map((seat, side) => {
+      const count = placePenalty(board.moves, board.places[side] ?? 0, seats.length);
+      return { seat, change: give(game, seat, count, rng).length };
+    })
+    .filter(({ change }) => change > 0);
+  if (changes.length > 0) game.log.push({ type: "places", seat: seats[seats.length - 1], changes });
+}
+
 /** Settles the minigame and hands the turn to the player after the challenger. */
 export function endDuel(game: Game, result: Result, rng: Rng, penalty?: number) {
   const duel = game.duel!;
-  const { seats, board, double } = duel;
+  const { kind, seats, board } = duel;
+  const challenger = seats[seats.length - 1];
   const winner = result === "tie" ? null : seats[result];
   game.duel = null;
   game.exposed = null;
-  game.turn = seats[1];
-  game.log.push({ type: "duelEnd", seat: seats[1], winner, duel });
-  if (winner !== null) {
+  game.turn = challenger;
+  game.log.push({ type: "duelEnd", seat: challenger, winner, duel });
+  if (isParty(kind)) {
+    settlePlaces(game, duel, rng);
+  } else if (winner !== null) {
     settleBets(game, duel, winner, rng);
     const loser = seats[result === 0 ? 1 : 0];
-    const full = penalty ?? penaltyFor(board.moves, double[0] === true && double[1] === true);
+    const full = penalty ?? penaltyFor(board.moves, isDoubled(duel));
     // Playing a game card should be worth the risk, so the challenger pays half.
-    const cards = give(game, loser, loser === seats[1] ? Math.floor(full / 2) : full, rng);
+    const cards = give(game, loser, loser === challenger ? Math.floor(full / 2) : full, rng);
     game.log.push({ type: "draw", seat: loser, count: cards.length });
   }
   advance(game, 1);
@@ -750,16 +793,17 @@ function playCard(
     else game.exposed = seat;
   }
   if (isGameCard(value)) {
+    const seats = isParty(value) ? [...nextSeats(game, seat).slice(0, MAX_SIDES - 1), seat] : [target!, seat];
     game.duel = {
       kind: value,
-      seats: [target!, seat],
-      board: newBoard(value),
+      seats,
+      board: newBoard(value, seats.length, rng),
       intro: true,
-      double: [null, null],
+      double: seats.map(() => null),
       bets: game.hands.map(() => null),
     };
-    game.turn = target!;
-    game.log.push({ type: "duel", seat, target: target!, kind: value });
+    game.turn = seats[0];
+    game.log.push({ type: "duel", seat, target: isParty(value) ? null : target!, kind: value });
     return null;
   }
   advance(game, steps);
@@ -857,7 +901,7 @@ export function removePlayer(game: Game, seat: number, rng: Rng = Math.random) {
   if (duel && ended) {
     // Nobody pays for a minigame that was not finished.
     game.duel = null;
-    game.turn = duel.seats[1];
+    game.turn = duel.seats[duel.seats.length - 1];
   } else if (duel) {
     duel.bets[seat] = null;
     startWhenAnswered(game, duel);

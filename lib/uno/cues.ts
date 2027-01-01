@@ -4,7 +4,7 @@ import { cardOf, type GameEvent, type View } from "./engine.ts";
 export type Cue =
   | "deal" | "slap" | "draw" | "tap" | "turn" | "tick" | "win" | "lose" | "chat" | "join"
   | "skip" | "reverse" | "wild" | "draw2" | "wild4" | "wild6" | "wild10"
-  | Exclude<GameEvent["type"], "play" | "draw" | "bets">;
+  | Exclude<GameEvent["type"], "play" | "draw" | "bets" | "places">;
 
 /** A longer run of one sound says nothing more. */
 const MAX_RUN = 12;
@@ -39,12 +39,17 @@ export function cardCues(cards: number[]): Cue[] {
   }
 }
 
+/** Whether a round just started, or started before the viewer came and nobody has played a card yet. */
+export function isNewRound(prev: Pick<View, "eventCount" | "winner"> | null, next: View): boolean {
+  return prev
+    ? next.eventCount < prev.eventCount || (prev.winner !== null && next.winner === null)
+    : next.discard.length === 1;
+}
+
 /** The sounds for everything that happened between two views, in order. What the viewer does by tapping, playing a card or calling UNO, sounds on tap instead. */
 export function cuesFor(prev: View | null, next: View): Cue[] {
   const { seat } = next;
-  const fresh = prev
-    ? next.eventCount < prev.eventCount || (prev.winner !== null && next.winner === null)
-    : next.discard.length === 1;
+  const fresh = isNewRound(prev, next);
   if (!prev && !fresh) return [];
   const old = fresh ? null : prev;
   const cues: Cue[] = fresh ? ["deal"] : [];
@@ -58,7 +63,7 @@ export function cuesFor(prev: View | null, next: View): Cue[] {
     } else if (event.type === "draw") {
       cues.push(...run("draw", event.count - (event.seat === seat ? heard : 0)));
       if (event.seat === seat) heard = 0;
-    } else if (event.type === "bets") {
+    } else if (event.type === "bets" || event.type === "places") {
       cues.push(...run("draw", event.changes.find((change) => change.seat === seat)?.change ?? 0));
     } else if (event.type !== "uno" || event.seat !== seat || next.rules.automatic) {
       cues.push(event.type);

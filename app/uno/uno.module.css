@@ -12,7 +12,7 @@
   --panel: #2b383d;
   --panel-deep: #1b2529;
   --gold: #ffc94a;
-  --card-w: 4.75rem;
+  --card-w: 5.1rem;
   --header-room: 3.75rem;
 
   position: relative;
@@ -89,7 +89,7 @@
   position: relative;
   display: flex;
   width: 100%;
-  max-width: 84rem;
+  max-width: 96rem;
   flex: 1;
   flex-direction: column;
   justify-content: safe center;
@@ -286,6 +286,77 @@
   text-align: center;
 }
 
+/* For people who only watch: one upright bar beside the table, shared by everyone in their colors. */
+.odds {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 2.5rem;
+  height: min(100%, 100dvh - var(--header-room) - var(--s-4));
+  flex-direction: column;
+  border: 3px solid var(--ink);
+  border-radius: 0.6rem;
+  background: var(--ink);
+}
+
+.table:has(.odds) {
+  min-height: 22rem;
+  padding-left: 3rem;
+}
+
+.odds li {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex-basis: 0;
+  align-items: center;
+  justify-content: center;
+  background: var(--player);
+  color: var(--ink);
+  line-height: 1;
+  transition: flex-grow 400ms;
+}
+
+.odds b {
+  font-weight: 400;
+}
+
+.odds li:first-child {
+  border-radius: 0.4rem 0.4rem 0 0;
+}
+
+.odds li:last-child {
+  border-radius: 0 0 0.4rem 0.4rem;
+}
+
+/* On small screens the colors alone say who is who, as on the name tags. */
+.odds span {
+  position: absolute;
+  left: calc(100% + var(--s-3));
+  display: none;
+  width: 7rem;
+  overflow: hidden;
+  color: var(--player);
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 0 var(--ink);
+  white-space: nowrap;
+}
+
+.odds [data-small="true"] > * {
+  opacity: 0;
+}
+
+@media (min-width: 900px) {
+  .table:has(.odds) {
+    padding-left: 10.5rem;
+  }
+
+  .odds span {
+    display: block;
+  }
+}
+
 /* ─── Chat ──────────────────────────────────────────────────────────────── */
 .chat {
   display: flex;
@@ -303,15 +374,9 @@
   overflow-wrap: anywhere;
 }
 
-.chat strong,
-.toast strong,
 .help strong {
   font-weight: 400;
   color: var(--gold);
-}
-
-.chat [data-mine="true"] strong {
-  color: #9fd0ff;
 }
 
 .chat form {
@@ -322,6 +387,23 @@
 .chat input {
   min-width: 0;
   flex: 1;
+}
+
+/* Beside the game, which moves over to make room. */
+.chatDock {
+  position: fixed;
+  right: var(--s-4);
+  bottom: var(--s-4);
+  width: 21rem;
+  padding: var(--s-3);
+}
+
+.chatDock .chat ol {
+  height: min(20rem, 45dvh);
+}
+
+.main:has(.chatDock) {
+  padding-right: 23rem;
 }
 
 .unread {
@@ -644,7 +726,7 @@
 }
 
 .value {
-  font-size: 3.25rem;
+  font-size: calc(var(--card-w) * 0.69);
 }
 
 /* Three characters instead of two. */
@@ -653,8 +735,8 @@
 }
 
 .value svg {
-  width: 2.25rem;
-  height: 2.25rem;
+  width: calc(var(--card-w) * 0.49);
+  height: calc(var(--card-w) * 0.49);
   stroke-width: 3;
 }
 
@@ -745,8 +827,6 @@
 
 .who strong {
   font-size: 1.35rem;
-  font-weight: 400;
-  color: #fff;
   overflow-wrap: anywhere;
 }
 
@@ -802,6 +882,11 @@
 
 .backs > span + span {
   margin-left: -1rem;
+}
+
+/* A card that is still being dealt. */
+.table [data-coming="true"] {
+  visibility: hidden;
 }
 
 /* Each opponent holds their cards like you do, seen from across the table. */
@@ -965,6 +1050,17 @@
   cursor: default;
 }
 
+/* While there is something to call, all of the pile can be tapped: every tilted card, the label and a bit around them. */
+.pile:not(:disabled)::before {
+  content: "";
+  position: absolute;
+  inset: -2.5rem -1.5rem -1.25rem;
+}
+
+.pile:not(:disabled) .bubble {
+  pointer-events: auto;
+}
+
 .pile > :not(.bubble) {
   position: absolute;
   inset: 0;
@@ -1097,6 +1193,14 @@
   width: 100%;
 }
 
+.bar .pass {
+  width: auto;
+  min-height: 2.5rem;
+  align-self: center;
+  padding-block: var(--s-1);
+  font-size: 1.15rem;
+}
+
 .barHead {
   display: flex;
   align-items: center;
@@ -1173,13 +1277,17 @@
   color: var(--gold);
 }
 
-/* Small phones: keep the whole hand above the action bar. */
 /* ─── Minigames ─────────────────────────────────────────────────────────── */
 .duel {
-  width: min(28rem, 100%);
+  width: min(40rem, 100%);
   align-self: center;
   gap: var(--s-3);
   text-align: center;
+}
+
+/* Leaves the height to the board. The number of cards still shows. */
+.felt:has(.duel) :is(.fan, .backs) {
+  display: none;
 }
 
 .duelHead {
@@ -1189,34 +1297,129 @@
   gap: var(--s-3);
 }
 
-.duelHead [data-hot="true"] {
-  color: #ffb3a8;
-}
-
 .versus {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
   gap: var(--s-2);
 }
 
-.versus > span {
+/* The clocks are above each other: the rival above the board and the viewer below it. A crowd is one list above it. */
+.arena {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.arena > :first-child {
+  order: 1;
+}
+
+.arena .versus[data-many="false"] {
+  display: contents;
+}
+
+.arena .versus[data-many="false"] > :last-child {
+  order: 2;
+}
+
+.arena .versus[data-many="true"] {
+  gap: 3px;
+}
+
+.arena .versus[data-many="true"] li {
+  min-height: 2.1rem;
+  padding-block: 2px;
+}
+
+.arena .versus[data-many="true"] .clock {
+  padding-block: 1px;
+  font-size: 1.5rem;
+}
+
+.versus li {
   display: flex;
   min-width: 0;
+  min-height: 3rem;
   align-items: center;
   gap: var(--s-2);
-  padding: var(--s-1) var(--s-2);
+  padding: var(--s-1) var(--s-1) var(--s-1) var(--s-2);
   border-radius: 0.5rem;
-  overflow-wrap: anywhere;
+  background: var(--panel-deep);
+  line-height: 1;
+  text-align: left;
 }
 
-.versus > [data-turn="true"] {
-  background: var(--panel-deep);
+.versus li[data-turn="true"] {
   box-shadow: 0 0 0 3px var(--gold);
+}
+
+.versus li[data-out="true"] {
+  opacity: 0.5;
+}
+
+/* Like on a chess site: the running clock is bright, and the others wait in the dark. */
+.clock {
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.35rem;
+  background: #3b484d;
+  color: #a9b6ba;
+  font-size: 1.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.versus [data-turn="true"] > .clock {
+  background: var(--cream);
+  color: var(--ink);
+}
+
+.versus [data-turn="true"] > .clock[data-hot="true"] {
+  background: #cf3a3f;
+  color: #fff;
+}
+
+/* With room beside the board, they are one column there, from the rival at the top to the viewer at the bottom. */
+@media (min-width: 900px) {
+  .arena {
+    flex-direction: row;
+    align-items: stretch;
+    gap: var(--s-4);
+  }
+
+  .arena > :first-child {
+    flex: 1;
+    order: 0;
+    align-self: center;
+  }
+
+  .arena .versus[data-many="true"],
+  .arena .versus[data-many="false"] {
+    display: flex;
+    width: 11rem;
+    flex: none;
+    justify-content: space-between;
+  }
+
+  .arena .versus[data-many="true"] {
+    justify-content: center;
+    gap: var(--s-2);
+  }
+
+  .arena .versus[data-many="false"] li {
+    flex-wrap: wrap;
+    padding: var(--s-2);
+  }
+
+  .arena .versus[data-many="false"] .clock {
+    width: 100%;
+    font-size: 3rem;
+    line-height: 1;
+    text-align: center;
+  }
 }
 
 .versus .piece,
 .rps .piece {
-  width: 1.3rem;
+  width: 1.5rem;
   flex: none;
 }
 
@@ -1232,18 +1435,22 @@
   accent-color: var(--gold);
 }
 
-/* One side is a solid disc and the other a ring, so color is never the only difference. */
+/* Two sides are a solid disc and a ring, and more sides have numbers, so color is never the only difference. */
 .piece {
+  position: relative;
   display: grid;
   width: 80%;
   aspect-ratio: 1;
   place-items: center;
   border-radius: 50%;
-  background: #ff6b6b;
+  background: var(--tone);
+  color: var(--ink);
+  font-size: 1.1rem;
+  line-height: 1;
 }
 
-.piece[data-side="1"] {
-  background: radial-gradient(circle, var(--ink) 32%, var(--gold) 36%);
+.piece[data-ring="true"] {
+  background: radial-gradient(circle, var(--ink) 32%, var(--tone) 36%);
 }
 
 .piece svg {
@@ -1252,14 +1459,46 @@
   color: var(--ink);
 }
 
-.piece[data-side="1"] svg {
+.piece[data-ring="true"] svg {
   color: #fff;
+}
+
+/* White is filled with its color, and Black only outlined. */
+.chessPiece {
+  position: relative;
+  display: grid;
+  width: 84%;
+  aspect-ratio: 1;
+}
+
+.chessPiece svg {
+  width: 100%;
+  height: 100%;
+  fill: var(--tone);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.chessPiece[data-ring="true"] svg {
+  fill: var(--ink);
+  stroke: var(--tone);
+  stroke-width: 2;
+}
+
+/* A finger on a piece drags it instead of scrolling the page. */
+.duel [data-own="true"] {
+  touch-action: none;
+}
+
+.duel [data-dragging] {
+  z-index: 20;
+  pointer-events: none;
 }
 
 .board {
   display: grid;
   width: 100%;
-  max-width: 22rem;
+  max-width: clamp(18rem, 50dvh, 27rem);
   margin-inline: auto;
   gap: 2px;
   touch-action: manipulation;
@@ -1268,8 +1507,10 @@
 .board[data-kind="connect4"] { grid-template-columns: repeat(7, 1fr); }
 .board[data-kind="gomoku"] { grid-template-columns: repeat(9, 1fr); }
 .board[data-kind="checkers"] { grid-template-columns: repeat(6, 1fr); }
+.board[data-kind="chain"] { grid-template-columns: repeat(6, 1fr); }
+.board[data-kind="chess"] { grid-template-columns: repeat(5, 1fr); }
 .board[data-kind="ultimate"] { grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.board[data-kind="dots"] { grid-template-columns: 1.5rem repeat(3, 1fr 1.5rem); gap: 0; }
+.board[data-kind="dots"] { grid-template-columns: 1.5rem repeat(4, 1fr 1.5rem); gap: 0; }
 
 .cell,
 .column,
@@ -1317,8 +1558,144 @@
 
 .board[data-kind="checkers"] .cell { background: #6d7d83; }
 .board[data-kind="checkers"] .cell[data-dark] { background: var(--panel-deep); }
-.board[data-kind="checkers"] .cell[aria-disabled="false"] { box-shadow: inset 0 0 0 3px var(--gold); }
-.board[data-kind="checkers"] .cell[aria-pressed="true"] { background: #7a5d14; }
+.board[data-kind="chess"] .cell { background: #46585f; }
+.board[data-kind="chess"] .cell[data-light="true"] { background: #7d8e94; }
+.board .cell[data-check="true"] { background: #a33035; }
+.board[data-kind="checkers"] .cell[data-own="true"][aria-pressed="false"]:not([data-queued="true"]) { box-shadow: inset 0 0 0 2px rgb(255 201 74 / 0.45); }
+.board .cell[aria-pressed="true"],
+.hops .hole[aria-pressed="true"] { background: #7a5d14; }
+.board .cell[data-target="true"],
+.hops .hole[data-target="true"] { box-shadow: inset 0 0 0 3px var(--gold); }
+/* A queued move waits in its own color, unlike anything that has happened. */
+.board .cell[data-queued="true"],
+.hops .hole[data-queued="true"] { background: #2c5f9e; }
+
+/* Chinese Checkers: centered rows put every hole between two of the next row. */
+.hops {
+  --across: 7;
+  width: 100%;
+  max-width: clamp(15rem, 30dvh, 20rem);
+  margin-inline: auto;
+  touch-action: manipulation;
+}
+
+.hops[data-kind="star"] {
+  --across: 13;
+  max-width: clamp(20rem, 48dvh, 30rem);
+}
+
+.hops > div {
+  display: flex;
+  justify-content: center;
+}
+
+/* Rows of a honeycomb are closer together than its columns. */
+.hops > div + div {
+  margin-top: calc(-13% / var(--across));
+}
+
+.hops .hole {
+  position: relative;
+  width: calc(100% / var(--across));
+  padding: 0;
+  border: 2px solid var(--panel);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.hops .hole[aria-disabled="true"] {
+  cursor: default;
+}
+
+.hops .hole[data-last="true"] {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+
+.hops[data-kind="star"] .piece {
+  width: 92%;
+  font-size: 0.9rem;
+}
+
+.orbs {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, 1fr);
+  place-items: center;
+  gap: 2px;
+  padding: 3px;
+}
+
+.orbs[data-orbs="1"] {
+  grid-template-columns: 1fr;
+}
+
+.orbs[data-orbs="1"] .piece {
+  width: 55%;
+}
+
+.liar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.liar ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
+.liar li {
+  display: grid;
+  padding: var(--s-1) var(--s-2);
+  border-radius: 0.5rem;
+  background: var(--panel-deep);
+}
+
+.call {
+  padding: var(--s-2);
+  border-radius: 0.5rem;
+  background: var(--panel-deep);
+}
+
+.die {
+  display: inline-block;
+  width: 1.7rem;
+  height: 1.7rem;
+  vertical-align: middle;
+}
+
+.die[data-hit="true"] {
+  color: var(--gold);
+}
+
+.bid {
+  white-space: nowrap;
+}
+
+.faces {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
+.faces .btn {
+  min-height: 2.75rem;
+  flex: 0 1 3.5rem;
+  padding: var(--s-1);
+}
+
+.faces .btn[aria-pressed="true"] {
+  box-shadow: 0 0 0 3px var(--gold);
+}
+
+.faces output {
+  min-width: 4rem;
+  font-size: 1.9rem;
+}
 
 .small {
   position: relative;
@@ -1380,9 +1757,8 @@
   background-size: 0.35rem 100%;
 }
 
-.edge[data-side="0"] { --line: #ff6b6b; }
-.edge[data-side="1"] { --line: var(--gold); }
-.board .edge[data-last="true"] { --line: #fff; box-shadow: none; }
+.board .edge[data-last="true"] { background-size: 100% 0.6rem; box-shadow: none; }
+.board .edge[data-last="true"][data-upright="true"] { background-size: 0.6rem 100%; }
 
 .rps {
   display: flex;
@@ -1441,6 +1817,7 @@
   .edge[aria-disabled="false"]:hover { --line: var(--cream); }
 }
 
+/* Small phones: keep the whole hand above the action bar. */
 @media (max-width: 899px) and (max-height: 700px) {
   .shell {
     --card-w: 4rem;
@@ -1464,9 +1841,6 @@
     padding-block: 0;
   }
 
-  .value {
-    font-size: 2.75rem;
-  }
 }
 
 @media (max-width: 899px) {
@@ -1528,11 +1902,12 @@
 
 @media (min-width: 900px) {
   .shell {
-    --card-w: 6.5rem;
+    /* As big as the height of the screen allows. */
+    --card-w: clamp(6.5rem, 13dvh, 8.5rem);
   }
 
   .fan {
-    --card-w: 3.6rem;
+    --card-w: clamp(3.6rem, 7.2dvh, 4.7rem);
   }
 
   .fan > span {
@@ -1547,15 +1922,6 @@
 
   .felt {
     gap: var(--s-6);
-  }
-
-  .value {
-    font-size: 4.5rem;
-  }
-
-  .value svg {
-    width: 3.25rem;
-    height: 3.25rem;
   }
 
   .shout {
@@ -1580,6 +1946,17 @@
 
   .bar:empty {
     display: none;
+  }
+}
+
+/* Short laptop screens: the whole table fits without scrolling. */
+@media (min-width: 900px) and (max-height: 800px) {
+  .felt {
+    gap: var(--s-4);
+  }
+
+  .hand {
+    padding-block: var(--s-4) var(--s-3);
   }
 }
 

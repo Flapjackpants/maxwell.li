@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { Color } from "@/lib/uno/engine";
 import type { RoomAction, RoomView } from "@/lib/uno/rooms";
+import { useMediaQuery } from "@/app/components/ScrollScene";
 import { Chat, ChatButton } from "./Chat";
 import { Choice, LOBBY_SIZES } from "./Choice";
 import { Modal } from "./Modal";
 import { NameField, saveName } from "./NameField";
+import { PlayerName } from "./PlayerName";
 import { RuleToggles } from "./RuleToggles";
 import { playCues } from "./sound";
 import type { Queue } from "./UnoClient";
@@ -182,6 +184,7 @@ export function UnoRoom({
   const { room, ended, error, offline, busy, send, say } = useRoom(code);
   useWakeLock(room?.joined === true && room.stage === "playing");
   useRoomSounds(room);
+  const docked = useMediaQuery("(min-width: 1200px)");
 
   const catMode = room?.joined === true && room.catMode;
   useEffect(() => {
@@ -254,11 +257,17 @@ export function UnoRoom({
     );
   }
 
+  const watching = room.seat === -1;
+  // A dialog would cover the game, so on small screens the chat sits below it for people who only watch.
+  const chatBelow = watching && !docked && room.stage === "playing";
+
   return (
     <>
       {reconnecting}
       <div className={styles.gameMenu}>
-        {room.stage === "playing" && <ChatButton messages={room.chat} onSay={say} />}
+        {(docked || room.stage === "playing") && (
+          <ChatButton key={String(docked)} docked={docked} startOpen={watching} messages={room.chat} onSay={say} />
+        )}
         <Modal label="Menu" title="Game menu">
           {!room.queue && <Invite room={room} />}
           <PlayerList room={room} busy={busy} send={send} />
@@ -272,16 +281,21 @@ export function UnoRoom({
         view={room.game}
         players={room.players}
         turnSecondsLeft={room.turnSecondsLeft}
-        reserveSecondsLeft={room.reserveSecondsLeft}
+        clocks={room.clocks}
         busy={busy}
         error={error}
         onAction={send}
         onTint={onTint}
       >
         <Results room={room} busy={busy} error={error} send={send} onExit={leave} onQueue={onQueue}>
-          <Chat messages={room.chat} onSay={say} />
+          {!docked && <Chat messages={room.chat} onSay={say} />}
         </Results>
       </UnoTable>
+      {chatBelow && (
+        <section className={styles.panel} aria-label="Chat">
+          <Chat messages={room.chat} onSay={say} />
+        </section>
+      )}
     </>
   );
 }
@@ -314,7 +328,7 @@ function QueueScreen({
           <ul className={styles.list}>
             {room.players.map((player, seat) => (
               <li key={seat}>
-                <span className={styles.grow}>{player.name}{seat === room.seat && " (you)"}</span>
+                <span className={styles.grow}><PlayerName color={player.color}>{player.name}</PlayerName>{seat === room.seat && " (you)"}</span>
                 {player.elo}
               </li>
             ))}
@@ -454,7 +468,7 @@ function PlayerList({ room, busy, send }: { room: JoinedRoom; busy: boolean; sen
         player.left ? null : (
           <li key={seat}>
             <span className={styles.grow}>
-              {player.name}
+              <PlayerName color={player.color}>{player.name}</PlayerName>
               {seat === room.seat && " (you)"}
               {seat === room.hostSeat && " · host"}
               {player.bot && " · bot"}
@@ -575,7 +589,7 @@ function Results({
             );
             return (
               <tr key={player.seat}>
-                <th scope="row">{player.name}{player.seat === room.seat && " (you)"}{player.bot && " · bot"}</th>
+                <th scope="row"><PlayerName color={player.color}>{player.name}</PlayerName>{player.seat === room.seat && " (you)"}{player.bot && " · bot"}</th>
                 {queue ? elo : <td>{player.wins}</td>}
                 {!queue && room.rated && elo}
                 {!queue && <td>{player.left ? "Left" : player.vote === null ? "No answer" : player.vote ? "Yes" : "No"}</td>}

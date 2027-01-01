@@ -17,7 +17,7 @@ const MUSIC_GAIN = 0.22;
 const EFFECTS_GAIN = 0.5;
 
 /** Seconds until the next sound may start. Slaps and draws match the card animations. */
-const GAP: Partial<Record<Cue, number>> = { slap: 0.16, draw: 0.13, deal: 0.6 };
+const GAP: Partial<Record<Cue, number>> = { slap: 0.16, draw: 0.13, deal: 1.8 };
 const DEFAULT_GAP = 0.22;
 /** How far sounds may queue up behind the game, in seconds. */
 const MAX_LAG = 1;
@@ -197,7 +197,7 @@ function penalty(audio: Output, at: number, size: number) {
 /** `step` counts repeats of the same sound, so a run of cards climbs in pitch. */
 const RECIPES: Record<Cue, (audio: Output, at: number, step: number) => void> = {
   deal: (a, at) => {
-    for (let i = 0; i < 7; i += 1) swish(a, at + i * 0.07, 2200 + i * 150, 0.06);
+    for (let i = 0; i < 18; i += 1) swish(a, at + i * 0.1, 2200 + (i % 6) * 150, 0.06, 0.45);
   },
   slap: (a, at, step) => {
     swish(a, at, 1400, 0.09, 0.9);

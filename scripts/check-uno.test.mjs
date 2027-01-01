@@ -17,9 +17,10 @@ import {
   turnActions,
   viewFor,
 } from "../lib/uno/engine.ts";
-import { GAME_CARDS, newBoard, playMove } from "../lib/uno/minigames.ts";
-import { botAction, chooseAction, chooseMove, introAction, quickAction } from "../lib/uno/bot.ts";
+import { GAME_CARDS, isParty, liarBid, LIAR_CALL, newBoard, playMove } from "../lib/uno/minigames.ts";
+import { botAction, chooseAction, chooseMove, introAction, quickAction, sampleOdds } from "../lib/uno/bot.ts";
 import { cardCues, cuesFor } from "../lib/uno/cues.ts";
+import { dealFor } from "../lib/uno/deal.ts";
 import { clampChange, pairPoints } from "../lib/uno/elo.ts";
 import { checkPassword, hashPassword } from "../lib/uno/password.ts";
 import {
@@ -536,7 +537,7 @@ test("random games finish and never lose or copy a card", () => {
     const game = newGame(players, rules, rng);
     const total = cardsInPlay(rules, game.decks).length;
     for (let turn = 0; game.winner === null; turn += 1) {
-      assert.ok(turn < 20_000, `seed ${seed} did not finish`);
+      assert.ok(turn < 300_000, `seed ${seed} did not finish`);
       if (turn === 10 && players > 3) removePlayer(game, seed % players, rng);
       if (game.duel?.intro) {
         duels += 1;
@@ -553,6 +554,8 @@ test("random games finish and never lose or copy a card", () => {
       const action = rng() < 0.5 ? quickAction(game, rng) : actions[Math.floor(rng() * actions.length)];
       const problem = applyAction(game, game.turn, action, rng);
       assert.equal(problem, null);
+      // Minigame moves touch no cards, and there are many of them.
+      if (game.duel) continue;
       const cards = [...game.hands.flat(), ...game.deck, ...game.discard];
       assert.equal(cards.length, total);
       assert.equal(new Set(cards).size, total);
@@ -583,6 +586,42 @@ test("a spectator sees counts but never a hand", () => {
   assert.deepEqual(view.revealed, [[], []]);
   assert.deepEqual(view.counts, [2, 1]);
   assert.deepEqual(turnActions(view), []);
+});
+
+/** The average of many sampled endings, from what a spectator sees. */
+function oddsOf(game, samples = 300) {
+  const rng = seeded(7);
+  const totals = [];
+  for (let i = 0; i < samples; i += 1) {
+    sampleOdds(viewFor(game, -1), rng).forEach((share, side) => (totals[side] = (totals[side] ?? 0) + share / samples));
+  }
+  assert.ok(Math.abs(totals.reduce((sum, share) => sum + share, 0) - 1) < 1e-9);
+  return totals;
+}
+
+test("the odds for spectators favor whoever is ahead and skip players who left", () => {
+  const filler = ["blue 1", "blue 2", "green 3", "green 4", "yellow 6", "yellow 8", "red 9", "green 9"];
+  const game = setup({ hands: [["red 1"], filler, ["blue 7", "green 7"]] });
+  removePlayer(game, 2, seeded(1));
+  const [ahead, behind, gone] = oddsOf(game);
+  assert.ok(ahead > behind + 0.2, `${ahead} against ${behind}`);
+  assert.equal(gone, 0);
+
+  for (const kind of GAME_CARDS) {
+    const seats = isParty(kind) ? [0, 1, 2, 3] : [0, 1];
+    const table = newGame(4, DEFAULT_RULES, seeded(2));
+    const board = newBoard(kind, seats.length, seeded(3));
+    table.duel = { kind, board, seats, double: seats.map(() => false), bets: [null, null, null, null], intro: false };
+    if (kind === "chess") board.cells[board.cells.lastIndexOf(8)] = null;
+    if (kind === "liar") board.dice[0] = [0];
+    // The second side moves next, after a hidden pick in Rock Paper Scissors.
+    if (kind === "rps") playMove(kind, board, 0);
+    const before = structuredClone(board);
+    const odds = oddsOf(table, 200);
+    assert.deepEqual(board, before, "sampling leaves the real board alone");
+    if (kind === "chess") assert.ok(odds[0] < 0.45, "a side without its queen is behind");
+    if (kind === "liar") assert.ok(odds[0] < 0.2, "a side with one die is behind");
+  }
 });
 
 test("bots of every rating make legal moves, and a high rating beats a low one", () => {
@@ -690,11 +729,11 @@ test("the penalty doubles only when both agree, a tie costs nothing, and the las
   assert.deepEqual(sizes(tie), [3, 3, 3]);
   assert.equal(tie.turn, 1);
 
-  const last = setup({ hands: [["dots"], ["blue 1"]], rules: GAMES_ON });
+  const last = setup({ hands: [["rps"], ["blue 1"]], rules: GAMES_ON });
   play(last, 0, 0, { color: "red" });
   assert.equal(last.winner, 0);
   assert.equal(last.duel, null);
-  const open = setup({ hands: [["dots", "blue 1"], ["blue 2"], ["blue 3"]], rules: GAMES_ON });
+  const open = setup({ hands: [["rps", "blue 1"], ["blue 2"], ["blue 3"]], rules: GAMES_ON });
   assert.match(play(open, 0, 0, { color: "red" }), /player to challenge/);
 });
 
@@ -791,6 +830,46 @@ test("automatic draws wait for the minigame, and UNO can still be caught before 
   endIntro(late);
   move(late, 0);
   assert.equal(late.exposed, null);
+});
+
+test("a minigame for the whole table needs no opponent and no bets, and its penalty is the place", () => {
+  const game = duel("liar", [3, 3, 3, 3]);
+  assert.deepEqual(game.duel.seats, [1, 2, 3, 0]);
+  assert.equal(game.log.at(-1).target, null);
+  assert.equal(game.turn, 1);
+  assert.match(bet(game, 2, 0, 1), /no bets/);
+  for (const seat of [0, 1, 2, 3]) ready(game, seat, true);
+  assert.equal(game.duel.intro, false);
+  game.duel.board.places = [3, 0, 1, 1];
+  endDuel(game, 1, seeded(5));
+  // Seat 2 won, seat 1 came last, and the other two share the second place.
+  assert.deepEqual(sizes(game), [4, 6, 3, 4]);
+  assert.equal(game.turn, 1);
+  assert.deepEqual(game.log.at(-1).changes, [{ seat: 1, change: 3 }, { seat: 3, change: 1 }, { seat: 0, change: 1 }]);
+
+  const back = setup({ hands: Array.from({ length: 8 }, (_, i) => (i === 0 ? ["chain", "red 1"] : [`${["blue", "green"][i % 2]} ${i}`])), rules: GAMES_ON });
+  back.direction = -1;
+  back.gone[6] = true;
+  play(back, 0, 0, { color: "red" });
+  assert.deepEqual(back.duel.seats, [7, 5, 4, 3, 2, 0], "the next five in turn order, and the rest watch");
+  assert.equal(ready(back, 1), "You are not in this minigame.");
+  removePlayer(back, 1);
+  assert.ok(back.duel);
+  removePlayer(back, 4);
+  assert.equal(back.duel, null);
+  assert.equal(back.turn, 7);
+});
+
+test("nobody sees the dice of others until a call", () => {
+  const game = duel("liar", [3, 3, 3]);
+  endIntro(game);
+  const { dice } = game.duel.board;
+  assert.deepEqual(viewFor(game, 2).duel.board.dice, [[-1, -1, -1], dice[1], [-1, -1, -1]]);
+  assert.deepEqual(viewFor(game, -1).duel.board.dice.flat(), Array(9).fill(-1));
+  move(game, liarBid(1, 3));
+  move(game, LIAR_CALL);
+  assert.deepEqual(viewFor(game, 0).duel.board.call.dice, dice);
+  assert.ok(!JSON.stringify(viewFor(game, 0).duel.board.dice.slice(0, 2)).match(/[2-5]/));
 });
 
 test("bots take a win, block a loss, and beat random play in every game of skill", () => {
@@ -1074,10 +1153,11 @@ test("disconnecting from a rated game for two minutes is a loss", () => {
 test("the turn timer plays for someone who does nothing, and the host can turn it off", () => {
   const poll = (code, network, now) => ["lea", "moe"].map((token) => getRoom(code, network, token, now))[0];
   const code = openRoom("net-timer", ["lea", "moe"], 1000, { visibility: "public", start: true });
-  assert.equal(poll(code, "net-timer", 20_000).turnSecondsLeft, 11);
-  const before = poll(code, "net-timer", 30_999).game;
+  assert.equal(poll(code, "net-timer", 2000).turnSecondsLeft, 30, "the deal is not on the clock");
+  assert.equal(poll(code, "net-timer", 20_000).turnSecondsLeft, 13);
+  const before = poll(code, "net-timer", 32_999).game;
   assert.equal(before.eventCount, 0);
-  const after = poll(code, "net-timer", 31_000).game;
+  const after = poll(code, "net-timer", 33_000).game;
   assert.ok(after.eventCount > 0);
   assert.notEqual(after.turn, before.turn);
 
@@ -1189,8 +1269,8 @@ test("players and watchers chat during a game and the break, but nobody can floo
   say("ann", "hello");
   const seen = say("eve", "hi").chat;
   assert.deepEqual(seen, [
-    { id: 1, name: "ann", mine: false, text: "hello" },
-    { id: 2, name: "eve", mine: true, text: "hi" },
+    { id: 1, name: "ann", color: 0, mine: false, text: "hello" },
+    { id: 2, name: "eve", color: 2, mine: true, text: "hi" },
   ]);
   assert.throws(() => say("mal", "let me in"), /not in this game/);
   for (let i = 0; i < 4; i += 1) say("ann", "spam");
@@ -1212,7 +1292,7 @@ test("players and watchers chat during a game and the break, but nobody can floo
 
 test("a chat message does not restart the turn timer", () => {
   const code = openRoom("net-chat-timer", ["lea", "moe"], 1000, { visibility: "public", start: true });
-  assert.equal(actInRoom(code, "net-chat-timer", "lea", { type: "chat", text: "hm" }, 11_000).turnSecondsLeft, 20);
+  assert.equal(actInRoom(code, "net-chat-timer", "lea", { type: "chat", text: "hm" }, 11_000).turnSecondsLeft, 22);
 });
 
 test("guessing codes is limited per network, but players keep their game", () => {
@@ -1295,11 +1375,12 @@ function openDuel(network, tokens, now, { kind = "connect4", bots = 0 } = {}) {
   for (let i = 0; i < bots; i += 1) room.players[room.players.length - 1 - i].botElo = 1000;
   Object.assign(room.game, duel(kind, tokens.map(() => 6)));
   room.movedAt = now;
-  room.reserves = [15_000, 15_000];
+  room.timedEvents = room.game.log.length;
+  room.clocks = room.game.duel.seats.map(() => 20_000);
   return { code, room, act: (token, action, at) => actInRoom(code, network, token, action, at), see: (token, at) => getRoom(code, network, token, at) };
 }
 
-test("the intro ends after ten seconds or with the last answer, and then each move has five plus a reserve", () => {
+test("the intro ends after ten seconds or with the last answer, and then every move adds five seconds to the clock", () => {
   const now = Date.now();
   const { room, act, see } = openDuel("duel-net", ["da", "db", "dc"], now);
   assert.equal(room.turnTimer, false);
@@ -1309,16 +1390,16 @@ test("the intro ends after ten seconds or with the last answer, and then each mo
   assert.throws(() => act("db", { type: "move", cell: 0 }, now + 2000), /not started/);
   let view = see("db", now + 10_000);
   assert.equal(view.game.duel.intro, false);
-  assert.deepEqual([view.turnSecondsLeft, view.reserveSecondsLeft], [5, 15]);
+  assert.deepEqual([view.turnSecondsLeft, view.clocks], [20, [20, 20]]);
 
   let at = now + 10_000;
   view = see("db", at + 9000);
-  assert.deepEqual([view.turnSecondsLeft, view.reserveSecondsLeft], [0, 11]);
+  assert.deepEqual([view.turnSecondsLeft, view.clocks], [11, [11, 20]]);
   at += 9000;
   act("db", { type: "move", cell: 0 }, at);
-  assert.deepEqual(room.reserves, [11_000, 15_000]);
+  assert.deepEqual(room.clocks, [16_000, 20_000], "9 seconds used, 5 earned");
   act("da", { type: "move", cell: 0 }, at + 4000);
-  assert.deepEqual(room.reserves, [11_000, 15_000]);
+  assert.deepEqual(room.clocks, [16_000, 21_000]);
   at += 4000;
   // Everyone stays present, but seat 1 does not move.
   const since = view.version;
@@ -1326,7 +1407,7 @@ test("the intro ends after ten seconds or with the last answer, and then each mo
   assert.equal(room.game.duel.board.moves, 2);
   see("db", at + 16_000);
   assert.equal(room.game.duel.board.moves, 3);
-  assert.deepEqual(room.reserves, [0, 15_000]);
+  assert.deepEqual(room.clocks, [5000, 21_000], "out of time, so a random move and a fresh five seconds");
   assert.ok(see("da", at + 16_000).version > since);
 });
 
@@ -1337,7 +1418,7 @@ test("a minigame starts as soon as everyone answered, and a duelist can leave it
   act("eb", { type: "ready", double: true }, now + 2000);
   const view = act("ec", { type: "bet", on: 0, count: 3 }, now + 3000);
   assert.equal(view.game.duel.intro, false);
-  assert.equal(view.turnSecondsLeft, 5);
+  assert.equal(view.turnSecondsLeft, 20);
   act("eb", { type: "leave" }, now + 4000);
   assert.equal(room.game.duel, null);
   assert.equal(room.game.turn, 2);
@@ -1355,6 +1436,43 @@ test("bots answer, wait for the person they face, and every move of theirs is ne
   const moved = see("fa", now + 1800);
   assert.equal(moved.game.duel.board.moves, 1);
   assert.ok(moved.version > version);
+});
+
+test("a room gives everyone their own color, for as long as they stay", () => {
+  const code = openRoom("net-color", ["ca", "cb", "cc"], 1000);
+  const colors = () => getRoom(code, "net-color", "ca", 1000).players.map(({ name, color }) => [name, color]);
+  assert.deepEqual(colors(), [["ca", 0], ["cb", 1], ["cc", 2]]);
+  actInRoom(code, "net-color", "cb", { type: "leave" }, 1000);
+  actInRoom(code, "net-color", "cd", { type: "join", name: "cd" }, 1000);
+  assert.deepEqual(colors(), [["ca", 0], ["cc", 2], ["cd", 1]]);
+  actInRoom(code, "net-color", "ca", { type: "start" }, 1000);
+  actInRoom(code, "net-color", "ce", { type: "join", name: "ce" }, 1000);
+  actInRoom(code, "net-color", "ce", { type: "chat", text: "hi" }, 1000);
+  assert.equal(getRoom(code, "net-color", "ca", 1000).chat[0].color, 3);
+});
+
+test("after Shuffle Hands the next turn waits for the deal", () => {
+  const code = openRoom("net-shuffle", ["sa", "sb"], 1000, { visibility: "public", start: true });
+  const room = globalThis.unoStore.rooms.get(code);
+  Object.assign(room.game, setup({ hands: [["shuffle", "red 1"], ["blue 1"]] }));
+  room.timedEvents = 0;
+  const [card] = room.game.hands[0];
+  actInRoom(code, "net-shuffle", "sa", { type: "play", card, color: "red" }, 5000);
+  assert.equal(room.movedAt, 7000);
+  actInRoom(code, "net-shuffle", "sb", { type: "draw" }, 8000);
+  assert.equal(room.movedAt, 8000);
+});
+
+test("the server plays a whole minigame for the table with bots", () => {
+  for (const kind of GAME_CARDS.filter(isParty)) {
+    let now = Date.now();
+    const { room, see, act } = openDuel(`party-${kind}`, ["pa", "pb", "pc", "pd"], now, { kind, bots: 3 });
+    act("pa", { type: "ready", double: false }, now);
+    assert.equal(room.game.duel.intro, false, "bots are ready as soon as everyone else is");
+    assert.equal(see("pa", now).clocks.length, 4);
+    for (let i = 0; room.game.duel && i < 2000; i += 1) see("pa", (now += 1000));
+    assert.equal(room.game.duel, null, kind);
+  }
 });
 
 test("queue games never hold game cards", () => {
@@ -1376,4 +1494,48 @@ test("sounds of a minigame: its start, the rival's moves and its end", () => {
   assert.deepEqual(cuesFor(views[0], views[1]), ["tap"]);
   assert.deepEqual(cuesFor(views[1], views[2]), []);
   assert.deepEqual(cuesFor(views[5], views[6]), ["duelEnd", "draw", "draw"]);
+});
+
+// ─── Dealing ─────────────────────────────────────────────────────────────────
+
+test("a new round deals lap by lap from the first player, and only once", () => {
+  const game = newGame(3, { ...DEFAULT_RULES, handSize: 2 }, seeded(5), 1);
+  const view = viewFor(game, 0);
+  const { arrivals, fresh } = dealFor(null, view);
+  assert.equal(fresh, true);
+  assert.deepEqual(arrivals.map(({ seat }) => seat), [1, 2, 0, 1, 2, 0]);
+  assert.deepEqual(arrivals.filter(({ seat }) => seat === 0).map(({ card }) => card), view.hand);
+  assert.ok(arrivals.every(({ seat, card }) => seat === 0 || card === null));
+  assert.equal(dealFor(view, view), null);
+  assert.equal(dealFor({ eventCount: 9, winner: 2 }, view).fresh, true, "a rematch deals again");
+});
+
+test("Shuffle Hands deals every hand, starting after whoever played it", () => {
+  const game = setup({ hands: [["shuffle", "red 1", "red 2"], ["blue 1"], ["green 1"]] });
+  const before = viewFor(structuredClone(game), 0);
+  play(game, 0, 0, { color: "red" });
+  const { arrivals, fresh } = dealFor(before, viewFor(game, 0));
+  assert.equal(fresh, false);
+  assert.deepEqual(arrivals.map(({ seat }) => seat), [1, 2, 0, 1]);
+});
+
+test("a minigame deals its penalty and lost bets, but not the draws of later turns", () => {
+  const game = duel("rps", [3, 3, 6, 6]);
+  bet(game, 2, 0, 2);
+  bet(game, 3, 1, 2);
+  endIntro(game);
+  const before = viewFor(structuredClone(game), 1);
+  endDuel(game, 1, seeded(3), 2);
+  applyAction(game, game.turn, { type: "draw" }, seeded(1));
+  const view = viewFor(game, 1);
+  const { arrivals } = dealFor(before, view);
+  const count = (seat) => arrivals.filter((arrival) => arrival.seat === seat).length;
+  assert.deepEqual([0, 1, 2, 3].map(count), [0, 2, 0, 3]);
+
+  const party = duel("dots", [3, 3, 3]);
+  endIntro(party);
+  const start = viewFor(structuredClone(party), 0);
+  party.duel.board.places = [0, 1, 2];
+  endDuel(party, 0, seeded(3));
+  assert.deepEqual(dealFor(start, viewFor(party, 0)).arrivals.map(({ seat }) => seat), [0, 2, 0].sort((a, b) => b - a));
 });

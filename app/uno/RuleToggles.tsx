@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { DEFAULT_RULES, MAX_HAND_SIZE, MIN_HAND_SIZE, type Rules, type Toggle } from "@/lib/uno/engine";
-import { GAME_CARDS } from "@/lib/uno/minigames";
+import { GAME_CARDS, isParty } from "@/lib/uno/minigames";
 import { GAME_HELP, GAME_NAMES } from "./CardFace";
 import styles from "./uno.module.css";
 
@@ -99,7 +99,7 @@ const FOLDERS: { title: string; rules: RuleText[] }[] = [
     rules: GAME_CARDS.map((key) => ({
       key,
       label: GAME_NAMES[key],
-      detail: `A card that challenges a player to a minigame. The loser draws. ${GAME_HELP[key]}`,
+      detail: `${isParty(key) ? "A card that starts a minigame. The longer it runs and the worse your place, the more you draw." : "A card that challenges a player to a minigame. The loser draws."} ${GAME_HELP[key]}`,
     })),
   },
   {
@@ -118,6 +118,8 @@ const FOLDERS: { title: string; rules: RuleText[] }[] = [
     ],
   },
 ];
+
+const TOGGLES = Object.keys(DEFAULT_RULES).filter((key) => key !== "handSize") as Toggle[];
 
 const GAME_FLOW = FOLDERS[FOLDERS.length - 1];
 
@@ -138,16 +140,37 @@ export function RuleToggles({
       ...list.filter(isChecked).map(({ label }) => label),
     ].join(", ") || "None";
 
+  const cruel = TOGGLES.every((key) => rules[key]);
+
   return (
     <details className={styles.dropdown}>
       <summary>
         <span className={styles.grow}>
           Game rules
-          <small>{summarize(FOLDERS.flatMap((folder) => folder.rules), true)}</small>
+          <small>{cruel ? "Cruelty: everything is on" : summarize(FOLDERS.flatMap((folder) => folder.rules), true)}</small>
         </span>
         <ChevronDown aria-hidden="true" />
       </summary>
       <div className={styles.rules}>
+        <fieldset disabled={disabled} aria-label="All rules">
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={cruel}
+              onChange={({ target }) =>
+                onChange({
+                  ...DEFAULT_RULES,
+                  ...(target.checked && Object.fromEntries(TOGGLES.map((key) => [key, true]))),
+                  handSize: rules.handSize,
+                })
+              }
+            />
+            <span>
+              Cruelty
+              <small>Turns on every rule and puts every card in the game, Shuffle Hands and Swap Hands included.</small>
+            </span>
+          </label>
+        </fieldset>
         {FOLDERS.map((folder) => (
           <details key={folder.title} className={styles.dropdown}>
             <summary>

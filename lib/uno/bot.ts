@@ -18,7 +18,26 @@ import {
   type TurnAction,
   type View,
 } from "./engine.ts";
-import { copyBoard, GOMOKU_SIZE, legalMoves, playMove, type Board, type GameCard } from "./minigames.ts";
+import {
+  bidOf,
+  chessAfter,
+  chessCheck,
+  chessLead,
+  chessMoves,
+  copyBoard,
+  GOMOKU_SIZE,
+  hopDistances,
+  isHopGame,
+  isParty,
+  legalMoves,
+  LIAR_CALL,
+  liarBid,
+  moveEnds,
+  playMove,
+  type Board,
+  type GameCard,
+  type Side,
+} from "./minigames.ts";
 
 const MAX_PLAYOUT_TURNS = 600;
 const EXPLORATION = 0.7;
@@ -136,13 +155,16 @@ export function quickAction(game: Game, rng: Rng): TurnAction {
   return { type: "play", card: best, then: mates, color: needsColor(best) ? color : undefined, target };
 }
 
-function playOut(game: Game, seat: number, rng: Rng): number {
+/** Plays a deal to its end and returns the winner, or null when it takes too long. */
+function playOut(game: Game, rng: Rng): number | null {
   for (let i = 0; i < MAX_PLAYOUT_TURNS && game.winner === null; i += 1) {
-    if (game.duel) endDuel(game, rng() < 0.5 ? 0 : 1, rng, USUAL_PENALTY);
-    else applyAction(game, game.turn, quickAction(game, rng), rng);
+    if (game.duel) {
+      const { board } = game.duel;
+      board.places = shuffle(board.places.map((_, place) => place), rng);
+      endDuel(game, board.places.indexOf(0), rng, USUAL_PENALTY);
+    } else applyAction(game, game.turn, quickAction(game, rng), rng);
   }
-  if (game.winner === null) return 0.5;
-  return game.winner === seat ? 1 : 0;
+  return game.winner;
 }
 
 type Limits = { ms: number; playouts: number; rng: Rng };
@@ -193,13 +215,79 @@ function nearStones({ cells }: Board, moves: number[]): number[] {
   return near.length > 0 ? near : [Math.floor(cells.length / 2)];
 }
 
+/** From 1 for a win to 0 for the last place. */
+function pointsFor({ places, result, sides }: Board, side: Side): number {
+  const own = places[side];
+  if (own === null) return result === "tie" ? 0.5 : Number(result === side);
+  const others = places.filter((_, other) => other !== side) as number[];
+  return others.reduce((sum, place) => sum + (place > own ? 1 : place === own ? 0.5 : 0), 0) / (sides - 1);
+}
+
+/** The option with the highest score, at random among equals. */
+function bestBy<Option>(options: Option[], rng: Rng, score: (option: Option) => number): Option {
+  const scored = options.map((option) => ({ option, score: score(option) + rng() * 0.01 }));
+  return scored.reduce((best, next) => (next.score > best.score ? next : best)).option;
+}
+
+/** Looks at every move and the best answer to it by the value of the pieces. */
+function chessMove({ cells, mover }: Board, moves: number[], rng: Rng): number {
+  const rival = mover === 0 ? 1 : 0;
+  return bestBy(moves, rng, (move) => {
+    const after = chessAfter(cells, move);
+    const replies = chessMoves(after, rival);
+    if (replies.length === 0) return 0;
+    const worst = Math.min(
+      ...replies.map((reply) => {
+        const next = chessAfter(after, reply);
+        const mated = chessCheck(next, mover) !== null && chessMoves(next, mover).length === 0;
+        return chessLead(next, mover) - (mated ? 100 : 0);
+      }),
+    );
+    // With nothing to win, leaving the rival fewer answers beats shuffling around.
+    return worst - replies.length * 0.02;
+  });
+}
+
+/** Calls when the bid is unlikely given its own dice. Otherwise raises to the likeliest bid above it. */
+function liarMove({ dice, bid, mover }: Board, moves: number[], rng: Rng): number {
+  const hidden = dice.flat().length - dice[mover].length;
+  /** The chance that at least this many dice show the face. */
+  const chance = (move: number) => {
+    const { count, face } = bidOf(move);
+    const needed = count - dice[mover].filter((die) => die === face).length;
+    let below = 0;
+    let exactly = (5 / 6) ** hidden;
+    for (let k = 0; k < needed; k += 1) {
+      below += exactly;
+      exactly *= (hidden - k) / (k + 1) / 5;
+    }
+    return 1 - below;
+  };
+  const raises = moves.filter((move) => move !== LIAR_CALL && move < (bid?.move ?? liarBid(1, 0)) + 12);
+  if (raises.length === 0) return LIAR_CALL;
+  const raise = bestBy(raises, rng, chance);
+  return bid && 1 - chance(bid.move) > chance(raise) ? LIAR_CALL : raise;
+}
+
 /** Picks a minigame move: win, else block, else whatever wins most random games. */
 export function chooseMove({ kind, board }: Pick<Duel, "kind" | "board">, limits: Limits): number {
   const { rng } = limits;
   const moves = legalMoves(kind, board);
   if (kind === "rps") return moves[Math.floor(rng() * moves.length)];
+  if (kind === "liar") return liarMove(board, moves, rng);
+  if (isHopGame(kind)) {
+    // Squares, so that pieces left behind move up first.
+    return bestBy(moves, rng, (move) => {
+      const [from, to] = moveEnds(move);
+      const cells = [...board.cells];
+      cells[to] = cells[from];
+      cells[from] = null;
+      return -hopDistances(kind, { ...board, cells }, board.mover).reduce((sum, steps) => sum + steps ** 2, 0);
+    });
+  }
   const win = winningMove(kind, board, moves);
   if (win !== undefined) return win;
+  if (kind === "chess") return chessMove(board, moves, rng);
   if (kind === "connect4" || kind === "gomoku") {
     const threat = winningMove(kind, { ...board, mover: board.mover === 0 ? 1 : 0 }, moves);
     if (threat !== undefined) return threat;
@@ -207,19 +295,44 @@ export function chooseMove({ kind, board }: Pick<Duel, "kind" | "board">, limits
   return search(kind === "gomoku" ? nearStones(board, moves) : moves, limits, (move) => {
     const next = copyBoard(board);
     playMove(kind, next, move);
-    while (next.result === null) {
-      const replies = legalMoves(kind, next);
-      playMove(kind, next, replies[Math.floor(rng() * replies.length)]);
-    }
-    return next.result === "tie" ? 0.5 : Number(next.result === board.mover);
+    finishAtRandom(kind, next, rng);
+    return pointsFor(next, board.mover);
   });
+}
+
+function finishAtRandom(kind: GameCard, board: Board, rng: Rng) {
+  while (board.result === null) {
+    const moves = legalMoves(kind, board);
+    playMove(kind, board, moves[Math.floor(rng() * moves.length)], rng);
+  }
+}
+
+/**
+ * Plays one plausible ending and returns how much of the win goes to each side of the running minigame, or else to
+ * each seat. Like the bots, it knows only what the view shows, so it gives no hand away.
+ */
+export function sampleOdds(view: View, rng: Rng = Math.random): number[] {
+  if (!view.duel) {
+    const winner = playOut(dealUnseen(view, rng), rng);
+    const playing = view.gone.filter((gone) => !gone).length;
+    return view.gone.map((gone, seat) => (winner === null ? (gone ? 0 : 1 / playing) : Number(seat === winner)));
+  }
+  const { kind } = view.duel;
+  const board = copyBoard(view.duel.board);
+  board.dice = board.dice.map((own) => own.map((die) => (die === -1 ? Math.floor(rng() * 6) : die)));
+  // The first side of Rock Paper Scissors has picked, and only its pick is hidden.
+  if (kind === "rps" && board.mover === 1) board.secret ??= Math.floor(rng() * 3);
+  finishAtRandom(kind, board, rng);
+  const { result, places } = board;
+  const wins = places.map((place, side) => (result === "tie" ? place === 0 || place === null : result === side));
+  return wins.map((won) => (won ? 1 / wins.filter(Boolean).length : 0));
 }
 
 /** A bot doubles only to match its opponent, half of the time, and bets one card on anyone. */
 export function introAction(view: View, rng: Rng = Math.random): IntroAction {
-  const { seats, double } = view.duel!;
+  const { kind, seats, double } = view.duel!;
   const side = seats.indexOf(view.seat);
-  if (side !== -1) return { type: "ready", double: double[1 - side] === true && rng() < 0.5 };
+  if (side !== -1) return { type: "ready", double: !isParty(kind) && double[1 - side] === true && rng() < 0.5 };
   return { type: "bet", on: seats[Math.floor(rng() * 2)], count: 1 };
 }
 
@@ -238,7 +351,8 @@ export function chooseAction(
   return search(actions, limits, (action) => {
     const game = dealUnseen(view, rng);
     applyAction(game, view.seat, action, rng);
-    return playOut(game, view.seat, rng);
+    const winner = playOut(game, rng);
+    return winner === null ? 0.5 : Number(winner === view.seat);
   });
 }
 

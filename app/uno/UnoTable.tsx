@@ -18,13 +18,17 @@ import {
 } from "@/lib/uno/engine";
 import { isGameCard } from "@/lib/uno/minigames";
 import { cardCues, cuesFor } from "@/lib/uno/cues";
+import { dealFor, type Arrival } from "@/lib/uno/deal";
+import { DEAL_MS } from "@/lib/uno/limits";
 import { useMediaQuery } from "@/app/components/ScrollScene";
 import { CARD_HELP, CardBack, CardFace, cardName, COLOR_NAMES, GAME_NAMES } from "./CardFace";
 import { Minigame, MinigameResult } from "./Minigame";
+import { Odds } from "./Odds";
+import { PlayerName } from "./PlayerName";
 import { playCues, setScene } from "./sound";
 import styles from "./uno.module.css";
 
-export type TablePlayer = { name: string; wins: number; away?: boolean; bot?: boolean };
+export type TablePlayer = { name: string; color: number; wins: number; away?: boolean; bot?: boolean };
 
 const PILE_SIZE = 4;
 /** Backs in a small tile. A fan shows many more, squeezed together. */
@@ -38,13 +42,16 @@ const MAX_TILES = 9;
 const FLIGHT_MS = 420;
 /** Between two cards flying out of the deck, and between two numbers of the draw counter. */
 const COUNT_STEP_MS = 130;
+/** Leaves the last moments of a deal to the first card of the pile. */
+const DEAL_FLIGHTS_MS = DEAL_MS - 300;
+const MAX_DEAL_STEP_MS = 150;
+/** In a big deal, one flying card stands for several. */
+const MAX_DEAL_FLIGHTS = 60;
 /** Seconds between the cards of one move as they land on the pile. */
 const LANDING_GAP = 0.16;
 const LONG_PRESS_MS = 400;
 /** The turn timer ticks out loud from here on. */
 const URGENT_SECONDS = 5;
-/** Minigame moves have only five seconds to begin with. */
-const URGENT_MOVE_SECONDS = 2;
 /** How long the final board of a minigame stays up. */
 const RESULT_MS = 4000;
 const SPRING = { type: "spring", stiffness: 420, damping: 26 } as const;
@@ -58,9 +65,43 @@ function sortHand(hand: number[], byNumber: boolean): number[] {
   return [...hand].sort((a, b) => rank(a) - rank(b) || face(a) - face(b) || a - b);
 }
 
+type Target = { x: number; y: number; scale: number };
+
+/** Flies a card back from the deck to the middle of a target. */
+function fly(air: HTMLElement, deck: Element, target: Target, delay: number, onLand?: () => void): Animation {
+  const origin = air.getBoundingClientRect();
+  const from = deck.getBoundingClientRect();
+  const card = document.createElement("span");
+  card.className = styles.back;
+  air.append(card);
+  const endX = target.x - from.width / 2 - origin.left;
+  const endY = target.y - from.height / 2 - origin.top;
+  const animation = card.animate(
+    [
+      { transform: `translate(${from.left - origin.left}px, ${from.top - origin.top}px)`, opacity: 1 },
+      { transform: `translate(${endX}px, ${endY}px) rotate(180deg) scale(${target.scale})`, opacity: 1 },
+    ],
+    { duration: FLIGHT_MS, delay, easing: "ease-in-out", fill: "backwards" },
+  );
+  animation.finished
+    .then(onLand)
+    .catch(() => {})
+    .then(() => card.remove());
+  return animation;
+}
+
+function middleOf(element: Element): Target {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return { x: left + width / 2, y: top + height / 2, scale: 0.5 };
+}
+
 /** Sends a card back from the deck to the seat of everyone else who just drew. */
-function useFlights(table: React.RefObject<HTMLDivElement | null>, view: View, skip: boolean) {
-  const air = useRef<HTMLDivElement>(null);
+function useFlights(
+  table: React.RefObject<HTMLDivElement | null>,
+  air: React.RefObject<HTMLDivElement | null>,
+  view: View,
+  skip: boolean,
+) {
   const seen = useRef(view.eventCount);
 
   useEffect(() => {
@@ -68,38 +109,70 @@ function useFlights(table: React.RefObject<HTMLDivElement | null>, view: View, s
     seen.current = view.eventCount;
     const deck = table.current?.querySelector("[data-deck]");
     if (count <= 0 || skip || !deck || !air.current) return;
-    const origin = air.current.getBoundingClientRect();
-    const from = deck.getBoundingClientRect();
     let order = 0;
     for (const event of view.log.slice(-count)) {
       const cards = event.type === "draw" ? event.count : event.type === "caught" ? 2 : 0;
       const seat = table.current?.querySelector(`[data-seat="${event.seat}"]`);
       if (!seat || event.seat === view.seat) continue;
-      const to = seat.getBoundingClientRect();
       for (let i = 0; i < cards; i += 1) {
-        const card = document.createElement("span");
-        card.className = styles.back;
-        air.current.append(card);
-        const x = from.left - origin.left;
-        const y = from.top - origin.top;
-        const endX = to.left + to.width / 2 - from.width / 2 - origin.left;
-        const endY = to.top + to.height / 2 - from.height / 2 - origin.top;
-        card
-          .animate(
-            [
-              { transform: `translate(${x}px, ${y}px)`, opacity: 1 },
-              { transform: `translate(${endX}px, ${endY}px) rotate(180deg) scale(0.5)`, opacity: 1 },
-            ],
-            { duration: FLIGHT_MS, delay: order * COUNT_STEP_MS, easing: "ease-in-out", fill: "backwards" },
-          )
-          .finished.catch(() => {})
-          .then(() => card.remove());
+        fly(air.current, deck, middleOf(seat), order * COUNT_STEP_MS);
         order += 1;
       }
     }
-  }, [table, view, skip]);
+  }, [table, air, view, skip]);
+}
 
-  return air;
+/**
+ * Deals cards out of the deck one by one: whole hands in a new round and after Shuffle Hands, and what a minigame cost.
+ * Returns the cards that are still on their way.
+ */
+function useDeal(
+  table: React.RefObject<HTMLDivElement | null>,
+  air: React.RefObject<HTMLDivElement | null>,
+  view: View,
+  paused: boolean,
+  skip: boolean,
+): { coming: Arrival[]; fresh: boolean } {
+  const [seen, setSeen] = useState<Pick<View, "eventCount" | "winner"> | null>(null);
+  const [deal, setDeal] = useState<{ arrivals: Arrival[]; fresh: boolean; landed: number } | null>(null);
+  const { eventCount, winner } = view;
+  if (seen?.eventCount !== eventCount || seen.winner !== winner) {
+    setSeen({ eventCount, winner });
+    const next = skip ? null : dealFor(seen, view);
+    if (next) setDeal({ ...next, landed: 0 });
+    else if (winner !== null) setDeal(null);
+  }
+
+  const arrivals = deal?.arrivals;
+  useEffect(() => {
+    if (!arrivals || paused) return;
+    const deck = table.current?.querySelector("[data-deck]");
+    if (!deck || !air.current) {
+      // A minigame is in the way.
+      const timer = setTimeout(() => setDeal(null));
+      return () => clearTimeout(timer);
+    }
+    const perFlight = Math.ceil(arrivals.length / MAX_DEAL_FLIGHTS);
+    const flights = Math.ceil(arrivals.length / perFlight);
+    const step = Math.min(MAX_DEAL_STEP_MS, (DEAL_FLIGHTS_MS - FLIGHT_MS) / Math.max(1, flights - 1));
+    const dealt = new Map<number, number>();
+    const animations = Array.from({ length: flights }, (_, i) => {
+      const { seat, card } = arrivals[i * perFlight];
+      const lap = dealt.get(seat) ?? 0;
+      dealt.set(seat, lap + 1);
+      const slot = table.current!.querySelector(`[data-card="${card}"]`);
+      const place = table.current!.querySelector(`[data-seat="${seat}"]`);
+      let target = middleOf(slot ?? place?.querySelectorAll("[data-coming='true']")[lap] ?? place ?? deck);
+      // A card in the hand can be wider than the part of it that shows.
+      if (slot) target = { ...target, x: slot.getBoundingClientRect().left + deck.getBoundingClientRect().width / 2, scale: 1 };
+      return fly(air.current!, deck, target, i * step, () =>
+        setDeal((old) => (old?.arrivals === arrivals ? { ...old, landed: Math.min(arrivals.length, (i + 1) * perFlight) } : old)),
+      );
+    });
+    return () => animations.forEach((animation) => animation.cancel());
+  }, [table, air, arrivals, paused]);
+
+  return { coming: deal?.arrivals.slice(deal.landed) ?? [], fresh: deal?.fresh === true };
 }
 
 /** The events that ended the latest minigame, until they are dismissed or time runs out. */
@@ -238,7 +311,7 @@ export function UnoTable({
   view: live,
   players,
   turnSecondsLeft = null,
-  reserveSecondsLeft = null,
+  clocks = null,
   busy,
   error,
   onAction,
@@ -248,8 +321,8 @@ export function UnoTable({
   view: View;
   players: TablePlayer[];
   turnSecondsLeft?: number | null;
-  /** What is left of the reserve in a minigame. */
-  reserveSecondsLeft?: number | null;
+  /** By side, the seconds that everyone in the running minigame has left. */
+  clocks?: number[] | null;
   busy: boolean;
   error: string | null;
   onAction: (action: Action) => void | Promise<void>;
@@ -279,13 +352,17 @@ export function UnoTable({
     : live;
   const [table, animate] = useAnimate<HTMLDivElement>();
   const reducedMotion = useReducedMotion();
-  const air = useFlights(table, live, reducedMotion === true);
+  const air = useRef<HTMLDivElement>(null);
+  useFlights(table, air, live, reducedMotion === true);
   const { peek, peekProps } = usePeek();
   const wide = useMediaQuery("(min-width: 900px)");
   const over = view.winner !== null;
   const duel = over ? null : view.duel;
   const [minigameEnd, closeMinigameEnd] = useMinigameEnd(live);
   const ending = over || duel ? null : minigameEnd;
+  const { coming, fresh } = useDeal(table, air, live, ending !== null, reducedMotion === true);
+  const dealing = coming.length > 0 && !over && !duel;
+  const comingTo = (seat: number) => (dealing ? coming.filter((arrival) => arrival.seat === seat).length : 0);
 
   const inMinigame = duel !== null;
 
@@ -311,7 +388,7 @@ export function UnoTable({
   /** The penalty being drawn now, or the one that was just finished. */
   let drawn = live.paid > 0 ? live.paid : null;
   // The result of a minigame already says what its loser drew.
-  if (!drawn && lastEvent?.type === "draw" && lastEvent.count > 1 && !["duelEnd", "bets"].includes(view.log.at(-2)?.type ?? "")) {
+  if (!drawn && lastEvent?.type === "draw" && lastEvent.count > 1 && !["duelEnd", "bets", "places"].includes(view.log.at(-2)?.type ?? "")) {
     drawn = lastEvent.count;
   }
   // The number of the event on screen. A penalty gets its event with the last card, so it has the same number throughout.
@@ -324,10 +401,9 @@ export function UnoTable({
     }
   }, [moment, shaking, reducedMotion, animate, table]);
 
-  const myTurn = !over && !waiting && !duel && !ending && view.turn === view.seat;
+  const myTurn = !over && !waiting && !duel && !ending && !dealing && view.turn === view.seat;
   const myMove = duel !== null && !duel.intro && view.turn === view.seat;
-  const urgentFrom = myMove ? URGENT_MOVE_SECONDS : URGENT_SECONDS;
-  useSounds(live, (myTurn || myMove) && turnSecondsLeft !== null && turnSecondsLeft <= urgentFrom ? turnSecondsLeft : null);
+  useSounds(live, (myTurn || myMove) && turnSecondsLeft !== null && turnSecondsLeft <= URGENT_SECONDS ? turnSecondsLeft : null);
   const playable = (card: number) => myTurn && canPlay(view, card);
   // Picks from before the table changed no longer count.
   const choosing =
@@ -341,6 +417,7 @@ export function UnoTable({
     building && (choosing.includes(card) || setMates(view.rules, view.hand, choosing[0]).includes(card));
 
   const nameOf = (seat: number) => (seat === view.seat ? "You" : players[seat].name);
+  const colorOf = (seat: number) => players[seat].color;
   const opponents = players
     .map((_, i) => (Math.max(0, view.seat) + i) % players.length)
     .filter((seat) => seat !== view.seat && !view.gone[seat]);
@@ -421,6 +498,7 @@ export function UnoTable({
       case "roulette":
         return `${who} chose ${COLOR_NAMES[event.color]} and draws until it shows up`;
       case "duel":
+        if (event.target === null) return `${who} started ${GAME_NAMES[event.kind]} for the table`;
         return `${who} challenged ${event.target === view.seat ? "you" : nameOf(event.target)} to ${GAME_NAMES[event.kind]}`;
       case "duelEnd":
         return event.winner === null
@@ -430,6 +508,8 @@ export function UnoTable({
         return event.changes
           .map(({ seat, change }) => `${nameOf(seat)} ${change < 0 ? `got rid of ${-change}` : `drew ${change}`} on a bet`)
           .join(", ");
+      case "places":
+        return event.changes.map(({ seat, change }) => `${nameOf(seat)} drew ${change}`).join(", ");
       case "left":
         return `${who} left`;
     }
@@ -438,7 +518,7 @@ export function UnoTable({
   const canAnswer = view.hand.some((card) => canPlay(view, card));
   let status = `${nameOf(view.turn)}’s turn`;
   if (view.winner !== null) status = view.winner === view.seat ? "You win!" : `${nameOf(view.winner)} wins!`;
-  else if (duel?.intro) status = `${GAME_NAMES[duel.kind]}: ${nameOf(duel.seats[1])} against ${nameOf(duel.seats[0])}`;
+  else if (duel?.intro) status = `${GAME_NAMES[duel.kind]}: ${duel.seats.map(nameOf).join(" against ")}`;
   else if (myMove) status = `Your move in ${GAME_NAMES[duel.kind]}`;
   else if (spinning) status = "Pick a color to draw for";
   else if (myTurn && view.roulette) status = `Draw until you get ${COLOR_NAMES[view.color]}`;
@@ -496,7 +576,7 @@ export function UnoTable({
     const active = !over && view.turn === seat;
     return (
       <span className={styles.who} data-turn={active}>
-        <strong>{seat === view.seat ? "You" : name}</strong>
+        <PlayerName color={colorOf(seat)}>{seat === view.seat ? "You" : name}</PlayerName>
         {active && !duel && turnSecondsLeft !== null && (
           <span className={styles.timer} data-hot={turnSecondsLeft <= 10} role="timer">{turnSecondsLeft}s</span>
         )}
@@ -518,17 +598,20 @@ export function UnoTable({
         </p>
 
         <div className={styles.felt}>
+          {view.seat === -1 && !over && <Odds view={live} nameOf={nameOf} colorOf={colorOf} />}
           <ul className={styles.opponents} data-layout={layout} aria-label="Other players">
             {opponents.map((seat) => {
               // Penalty cards arrive together, once the last one is drawn.
-              const count = view.counts[seat] - (seat === view.turn ? view.paid : 0);
-              const backs = layout === "names" ? 0 : Math.min(count, layout === "fans" ? MAX_FAN : MAX_BACKS);
+              const held = view.counts[seat] - (seat === view.turn ? view.paid : 0);
+              const count = Math.max(0, held - comingTo(seat));
+              // Cards on their way keep their place, so nothing moves while they land.
+              const backs = layout === "names" ? 0 : Math.min(held, layout === "fans" ? MAX_FAN : MAX_BACKS);
               return (
                 <li key={seat} data-seat={seat}>
                   {nameTag(seat, count, layout !== "names")}
                   <span className={layout === "fans" ? styles.fan : styles.backs}>
                     {Array.from({ length: backs }, (_, i) => (
-                      <span key={i} style={{ "--offset": backs > 1 ? (i / (backs - 1)) * 2 - 1 : 0 } as CSSProperties}>
+                      <span key={i} data-coming={i >= count} style={{ "--offset": backs > 1 ? (i / (backs - 1)) * 2 - 1 : 0 } as CSSProperties}>
                         <CardBack />
                       </span>
                     ))}
@@ -543,8 +626,9 @@ export function UnoTable({
               view={view}
               duel={duel}
               nameOf={nameOf}
+              colorOf={colorOf}
               secondsLeft={turnSecondsLeft}
-              reserveSecondsLeft={reserveSecondsLeft}
+              clocks={clocks}
               busy={busy}
               onAction={onAction}
             >
@@ -556,7 +640,14 @@ export function UnoTable({
             </Minigame>
           )}
           {ending && (
-            <MinigameResult events={ending} seat={view.seat} describe={describe} onClose={closeMinigameEnd} />
+            <MinigameResult
+              events={ending}
+              seat={view.seat}
+              nameOf={nameOf}
+              colorOf={colorOf}
+              title={describe(ending[0])}
+              onClose={closeMinigameEnd}
+            />
           )}
           {!duel && !ending && (
             <div className={styles.center}>
@@ -589,7 +680,7 @@ export function UnoTable({
                 disabled={!pileHint}
                 onClick={callOrCatch}
               >
-                {pile.map((card, i) => (
+                {!(dealing && fresh) && pile.map((card, i) => (
                   <motion.span
                     key={card}
                     layoutId={`card-${card}`}
@@ -625,7 +716,7 @@ export function UnoTable({
             <>
               {view.seat === -1 && <p className={styles.watching}>You are watching. You play in the next round.</p>}
               {view.seat !== -1 && <div className={styles.mine}>
-                {nameTag(view.seat, view.hand.length, true)}
+                {nameTag(view.seat, Math.max(0, view.hand.length - comingTo(view.seat)), true)}
                 {help && <p id="card-help" role="tooltip" className={styles.help}><strong>{cardName(peek!)}</strong> {help}</p>}
               </div>}
               <ul className={styles.hand} aria-label={`Your hand, ${hand.length} cards`} data-turn={myTurn}>
@@ -633,11 +724,17 @@ export function UnoTable({
                   const order = choosing.indexOf(card) + 1;
                   const offset = hand.length > 1 ? (i / (hand.length - 1)) * 2 - 1 : 0;
                   return (
-                    <li key={card} style={{ "--offset": offset, "--i": i } as CSSProperties} {...peekProps(card)}>
+                    <li
+                      key={card}
+                      data-card={card}
+                      data-coming={dealing && coming.some((arrival) => arrival.card === card)}
+                      style={{ "--offset": offset, "--i": i } as CSSProperties}
+                      {...peekProps(card)}
+                    >
                       <motion.div
                         layoutId={`card-${card}`}
                         layoutDependency={hand.join()}
-                        initial={{ y: -160, scale: 0.6, opacity: 0 }}
+                        initial={dealing ? false : { y: -160, scale: 0.6, opacity: 0 }}
                         animate={{ y: 0, scale: 1, opacity: 1 }}
                       >
                         <button
@@ -682,7 +779,7 @@ export function UnoTable({
                   </div>
                 )}
                 {choosing.length === 0 && myTurn && view.drawn !== null && (
-                  <button type="button" className={styles.btn} data-tone="blue" disabled={busy} onClick={() => onAction({ type: "pass" })}>
+                  <button type="button" className={`${styles.btn} ${styles.pass}`} data-tone="blue" disabled={busy} onClick={() => onAction({ type: "pass" })}>
                     Keep it and pass
                   </button>
                 )}
