@@ -794,16 +794,18 @@ function playCard(
   }
   if (isGameCard(value)) {
     const seats = isParty(value) ? [...nextSeats(game, seat).slice(0, MAX_SIDES - 1), seat] : [target!, seat];
+    // Two players would leave most of the star empty, so they get the small board.
+    const kind = value === "star" && seats.length === 2 ? "diamond" : value;
     game.duel = {
-      kind: value,
+      kind,
       seats,
-      board: newBoard(value, seats.length, rng),
+      board: newBoard(kind, seats.length, rng),
       intro: true,
       double: seats.map(() => null),
       bets: game.hands.map(() => null),
     };
     game.turn = seats[0];
-    game.log.push({ type: "duel", seat, target: isParty(value) ? null : target!, kind: value });
+    game.log.push({ type: "duel", seat, target: isParty(kind) ? null : seats[0], kind });
     return null;
   }
   advance(game, steps);

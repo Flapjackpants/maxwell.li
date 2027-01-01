@@ -42,7 +42,7 @@ export const GAME_HELP: Record<GameCard, string> = {
   liar:
     "The whole table plays. Everyone hides 3 dice. Bid how many dice of one face there are in total, always higher than the last bid, or call the bid a lie. Whoever is wrong loses a die. Last with dice wins.",
   star:
-    "The whole table plays. Step to a free hole next to you, or hop over any piece and keep hopping. First to fill most of the opposite corner wins. Everyone else is ranked by how close they are, also after 30 moves each.",
+    "The whole table plays. Step to a free hole next to you, or hop over any piece and keep hopping. First to fill most of the opposite corner wins. Everyone else is ranked by how close they are, also after 30 moves each. With only two players, it uses the small board.",
 };
 
 const VALUE_NAMES: Partial<Record<Value, string>> = {
